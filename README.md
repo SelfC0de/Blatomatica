@@ -50,6 +50,9 @@ IPA без подписи. Варианты:
   `BlatomaticaIcons.xcassets`;
 - `assets/BlatomaticaIcons.xcassets`: иконка Blatomatica во всех размерах iPhone/iPad (готовые PNG);
 - `versions.json`: `app` → 7.4.7;
+- `build-system/Make/Make.py`: у команды `build` добавляются флаги
+  `--disableExtensions` и `--disableProvisioningProfiles` (в upstream они есть только у
+  `generateProject`, а `--bazelArguments` не используется);
 - `Info.plist`, `InfoBazel.plist`: `${APP_NAME}` → `Blatomatica`;
 - проверяет, что `minimum_os_version` остался `15.0`.
 
