@@ -58,7 +58,19 @@ IPA без подписи. Варианты:
 - `Info.plist`, `InfoBazel.plist`: `${APP_NAME}` → `Blatomatica`;
 - проверяет, что `minimum_os_version` остался `15.0`.
 
-Больше ничего в исходниках не правится.
+`scripts/apply-ghost.sh` — порт «режима призрака» из десктопной Blatomatica:
+
+- `Settings/GhostSettings.swift` (TelegramCore): настройки в preferences аккаунта —
+  глобальные переключатели и переопределения по чатам (`default` / `always` / `never`);
+- «Не отправлять прочтение»: локальная отметка в чате снимается, но `messages.readHistory` /
+  `channels.readHistory` не уходят (оба пути синхронизации — старый и lean-core);
+- «Отправлять прочтение при ответе»: на исходящий ответ чат ставится в очередь, и только
+  тогда прочтение уходит;
+- «Не отправлять набор текста» (`messages.setTyping`), «всегда офлайн»
+  (`account.updateStatus` без keepalive-таймера), «смотреть сторис невидимо»
+  (ни `stories.readStories`, ни просмотра);
+- экран «Режим призрака» в Settings → Advanced (`SettingsUI`) на английских строках
+  `Localizable.strings`; русские подтянет langpack.
 
 ## Ограничения
 

@@ -87,6 +87,7 @@ jobs:
           chmod +x overlay/scripts/*.sh
           overlay/scripts/apply-branding.sh src "$APP_VERSION"
           overlay/scripts/verify-branding.sh src
+          overlay/scripts/apply-ghost.sh src
 
       - name: Write build configuration
         shell: bash
