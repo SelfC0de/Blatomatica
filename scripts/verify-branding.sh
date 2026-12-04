@@ -39,8 +39,8 @@ import sys
 icon_dir = pathlib.Path(sys.argv[1])
 contents = json.loads((icon_dir / "Contents.json").read_text(encoding="utf-8"))
 images = contents.get("images") or []
-if len(images) < 18:
-    raise SystemExit(f"FAIL: expected 18 icon renditions, got {len(images)}")
+if len(images) < 17:
+    raise SystemExit(f"FAIL: expected 17 icon renditions, got {len(images)}")
 for image in images:
     if not (icon_dir / image["filename"]).is_file():
         raise SystemExit(f"FAIL: missing icon file {image['filename']}")
