@@ -204,14 +204,14 @@ private func _internal_markStoryAsSeenUngated(account: Account, peerId: PeerId, 
 patch(core / "PendingMessages/EnqueueMessage.swift", [
     ("""    if let peer = transaction.getPeer(peerId), let accountPeer = transaction.getPeer(account.peerId) {
         let peerPresence = transaction.getPeerPresence(peerId: peerId)""",
-     """    if ghostReadsOnReply(transaction: transaction, peerId: peerId) {
-        let replyTo = messages.compactMap { _, message -> MessageId? in
-            if case let .message(_, _, _, _, _, replyToMessageId, _, _, _, _) = message {
-                return replyToMessageId?.messageId
-            }
-            return nil
-        }.first
-        ghostApplyReplyRead(transaction: transaction, stateManager: account.stateManager, peerId: peerId, replyTo: replyTo)
+     """    let ghostReplyTo = messages.compactMap { _, message -> MessageId? in
+        if case let .message(_, _, _, _, _, replyToMessageId, _, _, _, _) = message {
+            return replyToMessageId?.messageId
+        }
+        return nil
+    }.first
+    if ghostReplyTo != nil, ghostReadsOnReply(transaction: transaction, peerId: peerId) {
+        ghostApplyReplyRead(transaction: transaction, stateManager: account.stateManager, peerId: peerId, replyTo: ghostReplyTo)
     }
     
     if let peer = transaction.getPeer(peerId), let accountPeer = transaction.getPeer(account.peerId) {
