@@ -9,9 +9,11 @@ import PresentationDataUtils
 import AccountContext
 
 private final class GhostSettingsControllerArguments {
+    let peerId: PeerId?
     let update: (GhostSettings) -> Void
 
-    init(update: @escaping (GhostSettings) -> Void) {
+    init(peerId: PeerId?, update: @escaping (GhostSettings) -> Void) {
+        self.peerId = peerId
         self.update = update
     }
 }
@@ -22,6 +24,7 @@ private enum GhostSettingsSection: Int32 {
     case typing
     case presence
     case stories
+    case reset
 }
 
 private enum GhostSettingsControllerEntry: ItemListNodeEntry {
@@ -48,6 +51,9 @@ private enum GhostSettingsControllerEntry: ItemListNodeEntry {
     case storiesValue(PresentationTheme, String, Bool)
     case storiesFooter(String)
 
+    case reset(String)
+    case resetFooter(String)
+
     var section: ItemListSectionId {
         switch self {
         case .header, .intro:
@@ -60,6 +66,8 @@ private enum GhostSettingsControllerEntry: ItemListNodeEntry {
             return GhostSettingsSection.presence.rawValue
         case .storiesTitle, .storiesValue, .storiesFooter:
             return GhostSettingsSection.stories.rawValue
+        case .reset, .resetFooter:
+            return GhostSettingsSection.reset.rawValue
         }
     }
 
@@ -99,6 +107,10 @@ private enum GhostSettingsControllerEntry: ItemListNodeEntry {
             return 15
         case .storiesFooter:
             return 16
+        case .reset:
+            return 17
+        case .resetFooter:
+            return 18
         }
     }
 
@@ -115,43 +127,52 @@ private enum GhostSettingsControllerEntry: ItemListNodeEntry {
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .readTitle(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .readValue(theme, text, value):
+        case let .readValue(text, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { value in
-                arguments.update(ghostWith(theme: theme) { $0.read = value })
+                arguments.update(ghostToggle(value, peerId: arguments.peerId) { $0.read = value })
             })
         case let .readFooter(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .readOnReplyTitle(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .readOnReplyValue(theme, text, value):
+        case let .readOnReplyValue(text, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { value in
-                arguments.update(ghostWith(theme: theme) { $0.readOnReply = value })
+                arguments.update(ghostToggle(value, peerId: arguments.peerId) { $0.readOnReply = value })
             })
         case let .readOnReplyFooter(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .typingTitle(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .typingValue(theme, text, value):
+        case let .typingValue(text, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { value in
-                arguments.update(ghostWith(theme: theme) { $0.typing = value })
+                arguments.update(ghostToggle(value, peerId: arguments.peerId) { $0.typing = value })
             })
         case let .typingFooter(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .onlineTitle(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .onlineValue(theme, text, value):
+        case let .onlineValue(text, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { value in
-                arguments.update(ghostWith(theme: theme) { $0.online = value })
+                arguments.update(ghostToggle(value, peerId: arguments.peerId) { $0.online = value })
             })
         case let .onlineFooter(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .storiesTitle(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .storiesValue(theme, text, value):
+        case let .storiesValue(text, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { value in
-                arguments.update(ghostWith(theme: theme) { $0.stories = value })
+                arguments.update(ghostToggle(value, peerId: arguments.peerId) { $0.stories = value })
             })
         case let .storiesFooter(text):
+            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+        case let .reset(text):
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                guard let peerId = arguments.peerId else {
+                    return
+                }
+                arguments.update(GhostSettingsState.shared.settings.withMode(.default, for: peerId))
+            })
+        case let .resetFooter(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         }
     }
@@ -165,43 +186,70 @@ private final class GhostSettingsState {
     var update: ((GhostSettings) -> Void)?
 }
 
-private func ghostWith(theme: PresentationTheme, _ f: (inout GhostSettings.Global) -> Void) -> GhostSettings {
+/// A switch was flipped. With no chat this edits the global switch; with a chat it sets that switch's override
+/// (`always` when turned on, `never` when turned off), so the global value is never touched from a chat.
+private func ghostToggle(_ enabled: Bool, peerId: PeerId?, _ f: (inout GhostSettings.Global) -> Void) -> GhostSettings {
     var settings = GhostSettingsState.shared.settings
+    if let peerId {
+        return settings.withMode(enabled ? .always : .never, for: peerId)
+    }
     f(&settings.global)
     return settings
 }
 
-private func ghostSettingsControllerEntries(presentationData: PresentationData, settings: GhostSettings) -> [GhostSettingsControllerEntry] {
+private func ghostSettingsControllerEntries(presentationData: PresentationData, settings: GhostSettings, peerId: PeerId?) -> [GhostSettingsControllerEntry] {
     GhostSettingsState.shared.settings = settings
     let strings = presentationData.strings
-    return [
+    var entries: [GhostSettingsControllerEntry] = [
         .header(strings.GhostSettings_Title),
-        .intro(strings.GhostSettings_Intro),
-
-        .readTitle(strings.GhostSettings_ReadHeader),
-        .readValue(presentationData.theme, strings.GhostSettings_Read, settings.global.read),
-        .readFooter(strings.GhostSettings_ReadFooter),
-
-        .readOnReplyTitle(strings.GhostSettings_ReadOnReplyHeader),
-        .readOnReplyValue(presentationData.theme, strings.GhostSettings_ReadOnReply, settings.global.readOnReply),
-        .readOnReplyFooter(strings.GhostSettings_ReadOnReplyFooter),
-
-        .typingTitle(strings.GhostSettings_TypingHeader),
-        .typingValue(presentationData.theme, strings.GhostSettings_Typing, settings.global.typing),
-        .typingFooter(strings.GhostSettings_TypingFooter),
-
-        .onlineTitle(strings.GhostSettings_OnlineHeader),
-        .onlineValue(presentationData.theme, strings.GhostSettings_Online, settings.global.online),
-        .onlineFooter(strings.GhostSettings_OnlineFooter),
-
-        .storiesTitle(strings.GhostSettings_StoriesHeader),
-        .storiesValue(presentationData.theme, strings.GhostSettings_Stories, settings.global.stories),
-        .storiesFooter(strings.GhostSettings_StoriesFooter)
+        .intro(peerId == nil ? strings.GhostSettings_Intro : strings.GhostSettings_ChatIntro)
     ]
+
+    if let peerId {
+        entries.append(contentsOf: [
+            .readTitle(strings.GhostSettings_ReadHeader),
+            .readValue(strings.GhostSettings_Read, settings.isEnabled({ $0.read }, for: peerId)),
+            .readFooter(strings.GhostSettings_ReadFooter),
+            .readOnReplyTitle(strings.GhostSettings_ReadOnReplyHeader),
+            .readOnReplyValue(strings.GhostSettings_ReadOnReply, settings.isEnabled({ $0.readOnReply }, for: peerId)),
+            .readOnReplyFooter(strings.GhostSettings_ReadOnReplyFooter),
+            .typingTitle(strings.GhostSettings_TypingHeader),
+            .typingValue(strings.GhostSettings_Typing, settings.isEnabled({ $0.typing }, for: peerId)),
+            .typingFooter(strings.GhostSettings_TypingFooter),
+            .onlineTitle(strings.GhostSettings_OnlineHeader),
+            .onlineValue(strings.GhostSettings_Online, settings.isEnabled({ $0.online }, for: peerId)),
+            .onlineFooter(strings.GhostSettings_OnlineFooter),
+            .storiesTitle(strings.GhostSettings_StoriesHeader),
+            .storiesValue(strings.GhostSettings_Stories, settings.isEnabled({ $0.stories }, for: peerId)),
+            .storiesFooter(strings.GhostSettings_StoriesFooter),
+            .reset(strings.GhostSettings_FollowGlobal),
+            .resetFooter(strings.GhostSettings_FollowGlobalFooter)
+        ])
+    } else {
+        entries.append(contentsOf: [
+            .readTitle(strings.GhostSettings_ReadHeader),
+            .readValue(strings.GhostSettings_Read, settings.global.read),
+            .readFooter(strings.GhostSettings_ReadFooter),
+            .readOnReplyTitle(strings.GhostSettings_ReadOnReplyHeader),
+            .readOnReplyValue(strings.GhostSettings_ReadOnReply, settings.global.readOnReply),
+            .readOnReplyFooter(strings.GhostSettings_ReadOnReplyFooter),
+            .typingTitle(strings.GhostSettings_TypingHeader),
+            .typingValue(strings.GhostSettings_Typing, settings.global.typing),
+            .typingFooter(strings.GhostSettings_TypingFooter),
+            .onlineTitle(strings.GhostSettings_OnlineHeader),
+            .onlineValue(strings.GhostSettings_Online, settings.global.online),
+            .onlineFooter(strings.GhostSettings_OnlineFooter),
+            .storiesTitle(strings.GhostSettings_StoriesHeader),
+            .storiesValue(strings.GhostSettings_Stories, settings.global.stories),
+            .storiesFooter(strings.GhostSettings_StoriesFooter)
+        ])
+    }
+
+    return entries
 }
 
-public func ghostSettingsController(context: AccountContext) -> ViewController {
-    let arguments = GhostSettingsControllerArguments(update: { settings in
+public func ghostSettingsController(context: AccountContext, peerId: PeerId? = nil) -> ViewController {
+    let arguments = GhostSettingsControllerArguments(peerId: peerId, update: { settings in
         GhostSettingsState.shared.update?(settings)
     })
 
@@ -215,7 +263,7 @@ public func ghostSettingsController(context: AccountContext) -> ViewController {
         presentationData = presentationData.withUpdated(theme: presentationData.theme.withModalBlocksBackground())
 
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.GhostSettings_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: ghostSettingsControllerEntries(presentationData: presentationData, settings: settings), style: .blocks, animateChanges: true)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: ghostSettingsControllerEntries(presentationData: presentationData, settings: settings, peerId: peerId), style: .blocks, animateChanges: true)
 
         return (controllerState, (listState, arguments))
     })

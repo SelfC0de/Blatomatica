@@ -24,6 +24,7 @@ for f in \
   "$ui/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift" \
   "$ui/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift" \
   "$ui/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift" \
+  "$ui/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift" \
   "$strings_file" \
   "$settings_ui/ArchiveSettingsController.swift"; do
   [ -f "$f" ] || { echo "missing file: $f" >&2; exit 1; }
@@ -217,6 +218,30 @@ patch(core / "PendingMessages/EnqueueMessage.swift", [
         let peerPresence = transaction.getPeerPresence(peerId: peerId)"""),
 ])
 
+# 7b. Per-chat entry: "Ghost Mode" in the peer info "..." menu opens the same screen for this chat.
+patch(ui / "Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift", [
+    ("""                guard let strongSelf = self else {
+                    return .single(items)
+                }
+                
+                let allHeaderButtons = Set(""",
+     """                guard let strongSelf = self else {
+                    return .single(items)
+                }
+                
+                items.append(.action(ContextMenuActionItem(text: presentationData.strings.GhostSettings_Title, icon: { theme in
+                    generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Muted"), color: theme.contextMenu.primaryColor)
+                }, action: { [weak self] _, f in
+                    f(.dismissWithoutContent)
+                    guard let strongSelf = self else {
+                        return
+                    }
+                    strongSelf.controller?.push(ghostSettingsController(context: strongSelf.context, peerId: strongSelf.peerId))
+                })))
+                
+                let allHeaderButtons = Set("""),
+])
+
 # 8. Settings row (Settings -> Advanced) and its action.
 patch(ui / "Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift", [
     ("""    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 1, text: presentationData.strings.Settings_PrivacySettings, icon: PresentationResourcesSettings.security, action: {
@@ -260,6 +285,9 @@ extra = """
 "GhostSettings.StoriesHeader" = "Stories";
 "GhostSettings.Stories" = "Watch Stories Invisibly";
 "GhostSettings.StoriesFooter" = "Opening a story neither marks it seen nor adds a view.";
+"GhostSettings.ChatIntro" = "Ghost mode for this chat alone. A switch here overrides the global one for this chat and for nothing else.";
+"GhostSettings.FollowGlobal" = "Follow Global Settings";
+"GhostSettings.FollowGlobalFooter" = "Drops this chat's overrides: every switch follows the global value again.";
 """
 text = strings_file.read_text(encoding="utf-8")
 if not text.endswith("\n"):
