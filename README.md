@@ -5,7 +5,7 @@
 - Минимальная версия iOS: **15.0**
 - Bundle ID: `com.selfc0de.blatomatica`
 - Брендинг: отображаемое имя, имена бандлов и иконка (интерфейс остаётся телеграмовским)
-- Подпись: **без подписи**. IPA ставится через Sideloadly / AltStore / SideStore со своим Apple ID
+- Подпись: **ad-hoc** (без сертификата Apple). IPA ставится через Sideloadly / AltStore / SideStore со своим Apple ID
 - Сборка: GitHub Actions, раннер `xcode-27` (macOS 27, Xcode 27.1)
 
 Репозиторий хранит только обвязку. Сами исходники Telegram-iOS не вендорятся, а клонируются
@@ -37,9 +37,10 @@ IPA без подписи. Варианты:
 Ограничения бесплатного Apple ID: приложение живёт 7 дней, затем нужна переподпись;
 лимит одновременно подписанных приложений — 3. С платным аккаунтом разработчика срок — 1 год.
 
-Из-за бесплатной подписи App Groups и push-расширения могут не работать. Поэтому
-`disable_extensions` по умолчанию включён. Если нужны расширения (Share, уведомления с медиа,
-виджеты), выключи опцию и подписывай платным аккаунтом.
+Расширения (Share, уведомления с медиа, виджеты) включены по умолчанию. Под них на лету
+генерируются ad-hoc профили; при переподписи своим Apple ID Sideloadly заменяет их на свои.
+На бесплатном Apple ID App Groups и push-расширения могут не работать — тогда запускай workflow
+с `disable_extensions = true`.
 
 ## Что меняется в upstream
 
@@ -52,7 +53,8 @@ IPA без подписи. Варианты:
 - `versions.json`: `app` → 7.4.7;
 - `build-system/Make/Make.py`: у команды `build` добавляются флаги
   `--disableExtensions` и `--disableProvisioningProfiles` (в upstream они есть только у
-  `generateProject`, а `--bazelArguments` не используется);
+  `generateProject`, а `--bazelArguments` не используется). `--disableProvisioningProfiles`
+  подставляет ad-hoc identity `-`, профили приходят из `scripts/make-provisioning.py`;
 - `Info.plist`, `InfoBazel.plist`: `${APP_NAME}` → `Blatomatica`;
 - проверяет, что `minimum_os_version` остался `15.0`.
 
@@ -63,7 +65,7 @@ IPA без подписи. Варианты:
 - Это не Telegram Desktop: JS-скрипты из десктопной Blatomatica (`UserDump.js`, `Time.js` и т.д.)
   на iOS не работают — там другой движок и другая архитектура.
 - API ID/HASH берутся из `config/ios-configuration.json` (те же, что в десктопной сборке).
-- Сборка не подписана, в App Store её не залить без сертификата и профилей.
+- Сборка подписана ad-hoc; в App Store её не залить без сертификата и профилей Apple.
 
 ## Лицензия
 

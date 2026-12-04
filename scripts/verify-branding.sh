@@ -53,8 +53,8 @@ grep -q 'Blatomatica' "$src/Telegram/Telegram-iOS/InfoBazel.plist" \
 make_py="$src/build-system/Make/Make.py"
 grep -q "help='Build without app extensions.'" "$make_py" \
   || fail "build parser is not patched for --disableExtensions"
-grep -q 'bazel_command_line.set_disable_provisioning_profiles()' "$make_py" \
-  || fail "build() is not patched for unsigned builds"
+grep -q "common_build_args += \['--ios_signing_cert_name=-'\]" "$make_py" \
+  || fail "build() is not patched for ad-hoc signing"
 grep -q "common_build_args += \['--//Telegram:disableExtensions'\]" "$make_py" \
   || fail "build() is not patched for --disableExtensions"
 

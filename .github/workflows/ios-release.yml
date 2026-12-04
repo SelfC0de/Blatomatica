@@ -8,9 +8,9 @@ on:
         required: false
         default: ""
       disable_extensions:
-        description: "Disable app extensions (easier sideloading on a free Apple ID)"
+        description: "Disable app extensions (fewer entitlements, but loses share/widgets)"
         type: boolean
-        default: true
+        default: false
   push:
     tags:
       - "ios-v*"
@@ -96,12 +96,20 @@ jobs:
             overlay/config/ios-configuration.json > "$RUNNER_TEMP/ios-configuration.json"
           jq . "$RUNNER_TEMP/ios-configuration.json"
 
+      - name: Create ad-hoc provisioning profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 overlay/scripts/make-provisioning.py \
+            "$RUNNER_TEMP/codesigning" "$RUNNER_TEMP/ios-configuration.json"
+          ls -l "$RUNNER_TEMP/codesigning/profiles"
+
       - name: Build unsigned IPA
         working-directory: src
         shell: bash
         env:
           BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
-          DISABLE_EXTENSIONS: ${{ inputs.disable_extensions || 'true' }}
+          DISABLE_EXTENSIONS: ${{ inputs.disable_extensions }}
         run: |
           set -euo pipefail
           args=(
@@ -110,7 +118,7 @@ jobs:
             --buildNumber "$BUILD_NUMBER"
             --configuration release_arm64
             --configurationPath "$RUNNER_TEMP/ios-configuration.json"
-            --xcodeManagedCodesigning
+            --codesigningInformationPath "$RUNNER_TEMP/codesigning"
             --disableProvisioningProfiles
             --outputBuildArtifactsPath "$GITHUB_WORKSPACE/src/out"
           )

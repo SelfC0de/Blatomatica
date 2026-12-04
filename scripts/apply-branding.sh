@@ -96,7 +96,7 @@ parser_patch = """    buildParser.add_argument(
         '--disableProvisioningProfiles',
         action='store_true',
         default=False,
-        help='Build unsigned, without provisioning profiles.',
+        help='Ad-hoc sign with generated provisioning profiles instead of Apple certificates.',
     )
     buildParser.add_argument(
         '--continueOnError',"""
@@ -110,7 +110,7 @@ build_patch = """    bazel_command_line.set_configuration(arguments.configuratio
     if arguments.disableExtensions:
         bazel_command_line.common_build_args += ['--//Telegram:disableExtensions']
     if arguments.disableProvisioningProfiles:
-        bazel_command_line.set_disable_provisioning_profiles()
+        bazel_command_line.common_build_args += ['--ios_signing_cert_name=-']
     if arguments.embedWatchApp:"""
 text = text.replace(build_anchor, build_patch, 1)
 p.write_text(text, encoding="utf-8")
