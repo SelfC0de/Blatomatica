@@ -44,6 +44,9 @@ if len(images) < 17:
 for image in images:
     if not (icon_dir / image["filename"]).is_file():
         raise SystemExit(f"FAIL: missing icon file {image['filename']}")
+unassigned = {p.name for p in icon_dir.glob("*.png")} - {i["filename"] for i in images}
+if unassigned:
+    raise SystemExit(f"FAIL: unassigned icon files: {sorted(unassigned)}")
 PY
 
 grep -q '"app": "7.4.7"' "$src/versions.json" || fail "versions.json app is not 7.4.7"
