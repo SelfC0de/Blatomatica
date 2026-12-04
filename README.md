@@ -1,1 +1,68 @@
-# Blatomatica
+# Blatomatica iOS
+
+Сборка **Blatomatica** для iPhone/iPad из исходников [Telegram-iOS](https://github.com/TelegramMessenger/Telegram-iOS).
+
+- Минимальная версия iOS: **15.0**
+- Bundle ID: `com.selfc0de.blatomatica`
+- Брендинг: отображаемое имя, имена бандлов и иконка (интерфейс остаётся телеграмовским)
+- Подпись: **без подписи**. IPA ставится через Sideloadly / AltStore / SideStore со своим Apple ID
+- Сборка: GitHub Actions, раннер `xcode-27` (macOS 27, Xcode 27.1)
+
+Репозиторий хранит только обвязку. Сами исходники Telegram-iOS не вендорятся, а клонируются
+workflow'ом по закреплённому коммиту `4334a025cfdfcbf10ed5d98d5f07914797e7c19f`
+(параметры `versions.json`: app 13.5, Xcode 27.1, Bazel 9.2.0). Перед сборкой
+`scripts/apply-branding.sh` меняет имя на Blatomatica и ставит версию Blatomatica.
+
+## Запуск сборки
+
+1. Actions → **iOS Release** → Run workflow.
+2. При необходимости задать `build_number` (по умолчанию `7004000 + номер запуска`).
+3. Дождаться окончания (первая сборка может идти 1–3 часа, лимит job — 6 часов).
+4. Скачать артефакт `Blatomatica-ipa-<run>`.
+
+Релиз с IPA создаётся автоматически при пуше тега `ios-v*`:
+
+```bash
+git tag ios-v7.4.7
+git push origin ios-v7.4.7
+```
+
+## Установка
+
+IPA без подписи. Варианты:
+
+- **Sideloadly** (Windows/macOS) — перетащить IPA, указать Apple ID, установить.
+- **AltStore / SideStore** — положить IPA в источник или установить вручную.
+
+Ограничения бесплатного Apple ID: приложение живёт 7 дней, затем нужна переподпись;
+лимит одновременно подписанных приложений — 3. С платным аккаунтом разработчика срок — 1 год.
+
+Из-за бесплатной подписи App Groups и push-расширения могут не работать. Поэтому
+`disable_extensions` по умолчанию включён. Если нужны расширения (Share, уведомления с медиа,
+виджеты), выключи опцию и подписывай платным аккаунтом.
+
+## Что меняется в upstream
+
+`scripts/apply-branding.sh`:
+
+- `Telegram/BUILD`: все `<string>Telegram</string>` → `<string>Blatomatica</string>`
+  (CFBundleDisplayName, CFBundleName, имена расширений), подмена набора иконок на
+  `BlatomaticaIcons.xcassets`;
+- `assets/BlatomaticaIcons.xcassets`: иконка Blatomatica во всех размерах iPhone/iPad (готовые PNG);
+- `versions.json`: `app` → 7.4.7;
+- `Info.plist`, `InfoBazel.plist`: `${APP_NAME}` → `Blatomatica`;
+- проверяет, что `minimum_os_version` остался `15.0`.
+
+Больше ничего в исходниках не правится.
+
+## Ограничения
+
+- Это не Telegram Desktop: JS-скрипты из десктопной Blatomatica (`UserDump.js`, `Time.js` и т.д.)
+  на iOS не работают — там другой движок и другая архитектура.
+- API ID/HASH берутся из `config/ios-configuration.json` (те же, что в десктопной сборке).
+- Сборка не подписана, в App Store её не залить без сертификата и профилей.
+
+## Лицензия
+
+Код Telegram-iOS — GPLv3 (см. `LICENSE` в upstream). Патчи и обвязка этого репозитория
+распространяются на тех же условиях.

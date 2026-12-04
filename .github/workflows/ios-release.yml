@@ -1,0 +1,144 @@
+name: iOS Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "CFBundleVersion (integer, empty = 7004000 + run number)"
+        required: false
+        default: ""
+      disable_extensions:
+        description: "Disable app extensions (easier sideloading on a free Apple ID)"
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "ios-v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPOSITORY: TelegramMessenger/Telegram-iOS
+  UPSTREAM_SHA: 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
+  APP_VERSION: "7.4.7"
+
+jobs:
+  build:
+    # Image: macOS 27.0.1, default Xcode 27.1 - matches upstream versions.json.
+    runs-on: xcode-27
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout build wrapper
+        uses: actions/checkout@v4
+        with:
+          path: overlay
+          fetch-depth: 1
+
+      - name: Checkout Telegram-iOS at pinned commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.UPSTREAM_REPOSITORY }}
+          ref: ${{ env.UPSTREAM_SHA }}
+          path: src
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Toolchain info
+        run: |
+          xcodebuild -version
+          xcode-select -p
+          python3 --version
+          sw_vers
+
+      - name: Resolve build number
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${{ inputs.build_number }}" ]; then
+            build_number="${{ inputs.build_number }}"
+            case "$build_number" in
+              ''|*[!0-9]*) echo "build_number must be an integer" >&2; exit 1 ;;
+            esac
+          else
+            build_number=$((7004000 + GITHUB_RUN_NUMBER))
+          fi
+          echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=Blatomatica-${APP_VERSION}-${build_number}-unsigned.ipa" >> "$GITHUB_OUTPUT"
+
+      - name: Apply Blatomatica branding
+        shell: bash
+        run: |
+          chmod +x overlay/scripts/*.sh
+          overlay/scripts/apply-branding.sh src "$APP_VERSION"
+          overlay/scripts/verify-branding.sh src
+
+      - name: Write build configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq --arg build "${{ steps.meta.outputs.build_number }}" '. + {app_version: "7.4.7"}' \
+            overlay/config/ios-configuration.json > "$RUNNER_TEMP/ios-configuration.json"
+          jq . "$RUNNER_TEMP/ios-configuration.json"
+
+      - name: Build unsigned IPA
+        working-directory: src
+        shell: bash
+        env:
+          BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
+          DISABLE_EXTENSIONS: ${{ inputs.disable_extensions || 'true' }}
+        run: |
+          set -euo pipefail
+          args=(
+            --overrideXcodeVersion
+            build
+            --buildNumber "$BUILD_NUMBER"
+            --configuration release_arm64
+            --configurationPath "$RUNNER_TEMP/ios-configuration.json"
+            --xcodeManagedCodesigning
+            --disableProvisioningProfiles
+            --outputBuildArtifactsPath "$GITHUB_WORKSPACE/src/out"
+          )
+          if [ "$DISABLE_EXTENSIONS" = "true" ]; then
+            args+=(--disableExtensions)
+          fi
+          python3 build-system/Make/Make.py "${args[@]}"
+
+      - name: Collect IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f src/out/Telegram.ipa
+          mkdir -p dist
+          cp src/out/Telegram.ipa "dist/${{ steps.meta.outputs.ipa_name }}"
+          if [ -f src/out/Telegram.DSYMs.zip ]; then
+            cp src/out/Telegram.DSYMs.zip "dist/Blatomatica-${APP_VERSION}-${{ steps.meta.outputs.build_number }}-DSYMs.zip"
+          fi
+          ls -lh dist
+          shasum -a 256 dist/*
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Blatomatica-ipa-${{ github.run_number }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" dist/* \
+            --title "Blatomatica iOS $TAG" \
+            --notes "Не подписанный IPA (unsigned), минимум iOS 15. Установка: Sideloadly / SideStore / AltStore со своим Apple ID. Бесплатная подпись живёт 7 дней. Сборка из upstream Telegram-iOS \`$UPSTREAM_SHA\`, только брендинг имени."
