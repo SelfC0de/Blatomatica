@@ -220,6 +220,11 @@ patch(core / "PendingMessages/EnqueueMessage.swift", [
 
 # 7b. Per-chat entry: "Ghost Mode" in the peer info "..." menu opens the same screen for this chat.
 patch(ui / "Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift", [
+    ("""import WalletSendScreen
+import PeerInfoData""",
+     """import WalletSendScreen
+import PeerInfoData
+import SettingsUI"""),
     ("""                guard let strongSelf = self else {
                     return .single(items)
                 }
