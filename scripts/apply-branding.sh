@@ -73,4 +73,47 @@ for name in sys.argv[1:]:
     p.write_text(text.replace("${APP_NAME}", "Blatomatica"), encoding="utf-8")
 PY
 
+# The upstream `build` subcommand lacks the disable flags that generateProject has,
+# and --bazelArguments is parsed but never used.
+python3 - "$src/build-system/Make/Make.py" <<'PY'
+import pathlib
+import sys
+
+p = pathlib.Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+
+parser_anchor = """    buildParser.add_argument(
+        '--continueOnError',"""
+if parser_anchor not in text:
+    raise SystemExit("buildParser continueOnError anchor not found")
+parser_patch = """    buildParser.add_argument(
+        '--disableExtensions',
+        action='store_true',
+        default=False,
+        help='Build without app extensions.',
+    )
+    buildParser.add_argument(
+        '--disableProvisioningProfiles',
+        action='store_true',
+        default=False,
+        help='Build unsigned, without provisioning profiles.',
+    )
+    buildParser.add_argument(
+        '--continueOnError',"""
+text = text.replace(parser_anchor, parser_patch, 1)
+
+build_anchor = """    bazel_command_line.set_configuration(arguments.configuration)
+    if arguments.embedWatchApp:"""
+if build_anchor not in text:
+    raise SystemExit("build() set_configuration anchor not found")
+build_patch = """    bazel_command_line.set_configuration(arguments.configuration)
+    if arguments.disableExtensions:
+        bazel_command_line.common_build_args += ['--//Telegram:disableExtensions']
+    if arguments.disableProvisioningProfiles:
+        bazel_command_line.set_disable_provisioning_profiles()
+    if arguments.embedWatchApp:"""
+text = text.replace(build_anchor, build_patch, 1)
+p.write_text(text, encoding="utf-8")
+PY
+
 echo "branding applied: version $version, minimum iOS 15.0, app icon replaced"

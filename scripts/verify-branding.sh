@@ -50,4 +50,12 @@ grep -q '"app": "7.4.7"' "$src/versions.json" || fail "versions.json app is not 
 grep -q 'Blatomatica' "$src/Telegram/Telegram-iOS/InfoBazel.plist" \
   || fail "InfoBazel.plist is not branded"
 
+make_py="$src/build-system/Make/Make.py"
+grep -q "help='Build without app extensions.'" "$make_py" \
+  || fail "build parser is not patched for --disableExtensions"
+grep -q 'bazel_command_line.set_disable_provisioning_profiles()' "$make_py" \
+  || fail "build() is not patched for unsigned builds"
+grep -q "common_build_args += \['--//Telegram:disableExtensions'\]" "$make_py" \
+  || fail "build() is not patched for --disableExtensions"
+
 echo "branding verification passed"
