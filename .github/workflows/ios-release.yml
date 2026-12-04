@@ -56,6 +56,15 @@ jobs:
           python3 --version
           sw_vers
 
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /Applications/Xcode_27.2.app /Applications/Xcode_27.2.0.app \
+            /Applications/Xcode_27.app /Applications/Xcode_27.0.0.app \
+            /Applications/Xcode_26*.app
+          sudo rm -rf "$HOME/Library/Developer/CoreSimulator/Caches"/* || true
+          df -h /
+
       - name: Resolve build number
         id: meta
         shell: bash
