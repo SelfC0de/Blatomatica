@@ -32,6 +32,7 @@ for f in \
   "$postbox_allowlist" \
   "$postbox_importers" \
   "$settings_build" \
+  "$src/submodules/Postbox/BUILD" \
   "$settings_ui/ArchiveSettingsController.swift"; do
   [ -f "$f" ] || { echo "missing file: $f" >&2; exit 1; }
 done
@@ -328,6 +329,15 @@ patch(settings_build, [
      """        "//submodules/Display:Display",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/Postbox:Postbox","""),
+])
+
+# 12. Postbox restricts its dependents to a package group; SettingsUI joins it (sorted).
+patch(src / "submodules/Postbox/BUILD", [
+    ("""        "//submodules/PremiumUI",
+        "//submodules/ShareItems",""",
+     """        "//submodules/PremiumUI",
+        "//submodules/SettingsUI",
+        "//submodules/ShareItems","""),
 ])
 PY
 
