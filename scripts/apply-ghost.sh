@@ -281,28 +281,30 @@ patch(ui / "Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsAct
         case .privacyAndSecurity:"""),
 ])
 
-# 9. Strings (English only; the langpack fills Russian at runtime).
+# 9. Strings. Every description carries English and Russian at once, on two paragraphs: the runtime langpack
+# does not know these keys, so the screen must translate itself.
 extra = """
 "GhostSettings.Title" = "Ghost Mode";
-"GhostSettings.Intro" = "Hide from the other side what you opened, are typing or are online. Each switch works per account, and a chat can override them from its menu.";
-"GhostSettings.ReadHeader" = "Read Receipts";
+"GhostSettings.Tab" = "Ghost";
+"GhostSettings.Intro" = "Hide from the other side what you opened, are typing or are online. Each switch works per account, and a chat can override them from its menu.\\n\\nСкрой от собеседника, что прочитал, печатаешь или в сети. Переключатели действуют на аккаунт, а чат может переопределить их в своём меню.";
+"GhostSettings.ReadHeader" = "Read Receipts · Прочтения";
 "GhostSettings.Read" = "Don't Send Read Receipts";
-"GhostSettings.ReadFooter" = "Chats still clear their unread mark here, but the other side never sees the messages read.";
-"GhostSettings.ReadOnReplyHeader" = "When Replying";
+"GhostSettings.ReadFooter" = "Chats still clear their unread mark here, but the other side never sees the messages read.\\n\\nНепрочитанные всё равно сбрасываются у тебя, но собеседник не увидит, что сообщения прочитаны.";
+"GhostSettings.ReadOnReplyHeader" = "When Replying · При ответе";
 "GhostSettings.ReadOnReply" = "Send the Receipt When I Reply";
-"GhostSettings.ReadOnReplyFooter" = "With read receipts off, sending a reply to a chat still marks its messages read for the other side, and only then.";
-"GhostSettings.TypingHeader" = "Typing";
+"GhostSettings.ReadOnReplyFooter" = "With read receipts off, sending a reply to a chat still marks its messages read for the other side, and only then.\\n\\nКогда прочтения скрыты, ответ в чат всё равно отмечает его сообщения прочитанными у собеседника — и только в этот момент.";
+"GhostSettings.TypingHeader" = "Typing · Печатает";
 "GhostSettings.Typing" = "Don't Send Typing";
-"GhostSettings.TypingFooter" = "The other side never sees \\"typing...\\" from this account.";
-"GhostSettings.OnlineHeader" = "Online Status";
+"GhostSettings.TypingFooter" = "The other side never sees \\"typing...\\" from this account.\\n\\nСобеседник никогда не увидит «печатает…» от этого аккаунта.";
+"GhostSettings.OnlineHeader" = "Online Status · Онлайн";
 "GhostSettings.Online" = "Always Appear Offline";
-"GhostSettings.OnlineFooter" = "The account never reports itself online, even with the app open. Last seen stays at its last value.";
-"GhostSettings.StoriesHeader" = "Stories";
+"GhostSettings.OnlineFooter" = "The account never reports itself online, even with the app open. Last seen stays at its last value.\\n\\nАккаунт никогда не показывает, что в сети, даже с открытым приложением. «Был(а) в сети» остаётся прежним.";
+"GhostSettings.StoriesHeader" = "Stories · Истории";
 "GhostSettings.Stories" = "Watch Stories Invisibly";
-"GhostSettings.StoriesFooter" = "Opening a story neither marks it seen nor adds a view.";
-"GhostSettings.ChatIntro" = "Ghost mode for this chat alone. A switch here overrides the global one for this chat and for nothing else.";
+"GhostSettings.StoriesFooter" = "Opening a story neither marks it seen nor adds a view.\\n\\nОткрытие истории не отмечает её просмотренной и не добавляет просмотр.";
+"GhostSettings.ChatIntro" = "Ghost mode for this chat alone. A switch here overrides the global one for this chat and for nothing else.\\n\\nРежим призрака только для этого чата. Переключатель здесь переопределяет общий, но только для этого чата.";
 "GhostSettings.FollowGlobal" = "Follow Global Settings";
-"GhostSettings.FollowGlobalFooter" = "Drops this chat's overrides: every switch follows the global value again.";
+"GhostSettings.FollowGlobalFooter" = "Drops this chat's overrides: every switch follows the global value again.\\n\\nСбрасывает переопределения чата: все переключатели снова следуют общим значениям.";
 """
 text = strings_file.read_text(encoding="utf-8")
 if not text.endswith("\n"):

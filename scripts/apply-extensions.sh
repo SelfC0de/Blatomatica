@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# Adds the Extensions tab (scripts, editor, JavaScriptCore runtime) and the two bar tabs after Settings.
+# Usage: apply-extensions.sh <checkout-dir>
+set -euo pipefail
+
+src="${1:?usage: apply-extensions.sh <checkout-dir>}"
+overlay="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+settings_ui="$src/submodules/SettingsUI/Sources"
+settings_build="$src/submodules/SettingsUI/BUILD"
+root_controller="$src/submodules/TelegramUI/Sources/TelegramRootController.swift"
+tabs_assets="$src/submodules/TelegramUI/Images.xcassets/Chat List/Tabs"
+postbox_allowlist="$src/submodules/Postbox/AllowedPostboxAccess.txt"
+postbox_importers="$src/submodules/Postbox/AllowedImporters.txt"
+info_plist="$src/Telegram/Telegram-iOS/Info.plist"
+info_bazel_plist="$src/Telegram/Telegram-iOS/InfoBazel.plist"
+
+for f in "$settings_build" "$root_controller" "$postbox_allowlist" "$postbox_importers" "$info_plist" "$info_bazel_plist"; do
+  [ -f "$f" ] || { echo "missing file: $f" >&2; exit 1; }
+done
+for f in ExtensionStore.swift ExtensionRuntime.swift ExtensionManager.swift ExtensionsController.swift; do
+  [ -f "$overlay/extensions/SettingsUI/$f" ] || { echo "missing extensions/SettingsUI/$f" >&2; exit 1; }
+done
+
+cp "$overlay/extensions/SettingsUI/ExtensionStore.swift" "$settings_ui/ExtensionStore.swift"
+cp "$overlay/extensions/SettingsUI/ExtensionRuntime.swift" "$settings_ui/ExtensionRuntime.swift"
+cp "$overlay/extensions/SettingsUI/ExtensionManager.swift" "$settings_ui/ExtensionManager.swift"
+cp "$overlay/extensions/SettingsUI/ExtensionsController.swift" "$settings_ui/ExtensionsController.swift"
+
+for icon in IconGhost IconExtensions; do
+  [ -f "$overlay/assets/lucide/$icon.pdf" ] || { echo "missing assets/lucide/$icon.pdf" >&2; exit 1; }
+  mkdir -p "$tabs_assets/$icon.imageset"
+  cp "$overlay/assets/lucide/$icon.pdf" "$tabs_assets/$icon.imageset/$icon.pdf"
+  cat > "$tabs_assets/$icon.imageset/Contents.json" <<JSON
+{
+  "images" : [
+    {
+      "filename" : "$icon.pdf",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  },
+  "properties" : {
+    "template-rendering-intent" : "template"
+  }
+}
+JSON
+done
+
+python3 - "$settings_build" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+
+anchor = """    copts = [
+        "-warnings-as-errors",
+    ],
+"""
+if anchor not in text:
+    raise SystemExit("SettingsUI copts anchor not found")
+if "JavaScriptCore" not in text:
+    text = text.replace(anchor, anchor + """    linkopts = [
+        "-framework",
+        "JavaScriptCore",
+    ],
+""", 1)
+path.write_text(text, encoding="utf-8")
+PY
+
+python3 - "$postbox_allowlist" "$postbox_importers" <<'PY'
+import pathlib
+import sys
+
+entries = [
+    "submodules/SettingsUI/Sources/ExtensionStore.swift",
+    "submodules/SettingsUI/Sources/ExtensionRuntime.swift",
+    "submodules/SettingsUI/Sources/ExtensionManager.swift",
+    "submodules/SettingsUI/Sources/ExtensionsController.swift",
+]
+
+allowlist = pathlib.Path(sys.argv[1])
+text = allowlist.read_text(encoding="utf-8")
+anchor = "submodules/SettingsUI/Sources/GhostSettingsController.swift\n"
+if anchor not in text:
+    raise SystemExit("Postbox allowlist ghost anchor not found")
+for entry in entries:
+    if entry + "\n" not in text:
+        text = text.replace(anchor, entry + "\n" + anchor, 1)
+allowlist.write_text(text, encoding="utf-8")
+
+importers = pathlib.Path(sys.argv[2])
+text = importers.read_text(encoding="utf-8")
+anchor = "submodules/SettingsUI/Sources/GhostSettingsController.swift\n"
+if anchor not in text:
+    raise SystemExit("Postbox importers ghost anchor not found")
+for entry in entries:
+    if entry + "\n" not in text:
+        text = text.replace(anchor, entry + "\n" + anchor, 1)
+importers.write_text(text, encoding="utf-8")
+PY
+
+python3 - "$info_plist" "$info_bazel_plist" <<'PY'
+import pathlib
+import sys
+
+for name in sys.argv[1:]:
+    path = pathlib.Path(name)
+    text = path.read_text(encoding="utf-8")
+    tail = "</dict>\n</plist>\n"
+    if tail not in text:
+        raise SystemExit(f"{name}: plist tail anchor not found")
+    if "<key>UIFileSharingEnabled</key>\n\t<false/>" in text:
+        text = text.replace("<key>UIFileSharingEnabled</key>\n\t<false/>", "<key>UIFileSharingEnabled</key>\n\t<true/>", 1)
+    elif "<key>UIFileSharingEnabled</key>" not in text:
+        text = text.replace(tail, "\t<key>UIFileSharingEnabled</key>\n\t<true/>\n" + tail, 1)
+    if "<key>LSSupportsOpeningDocumentsInPlace</key>" not in text:
+        text = text.replace(tail, "\t<key>LSSupportsOpeningDocumentsInPlace</key>\n\t<true/>\n" + tail, 1)
+    path.write_text(text, encoding="utf-8")
+PY
+
+python3 - "$root_controller" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+
+properties_anchor = """    public var accountSettingsController: PeerInfoScreen?
+    public var newsController: NewsScreen?
+"""
+if properties_anchor not in text:
+    raise SystemExit("TelegramRootController properties anchor not found")
+text = text.replace(properties_anchor, properties_anchor + """    /// The Blatomatica tabs after Settings: Ghost Mode and the script folder.
+    public var ghostController: ViewController?
+    public var extensionsController: ViewController?
+""", 1)
+
+creation_anchor = """        controllers.append(accountSettingsController)
+                
+        let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
+        tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? (controllers.count - 1) : chatsIndex)
+        
+        self.contactsController = contactsController
+        self.callListController = callListController
+        self.newsController = newsController
+        self.chatListController = chatListController
+        self.accountSettingsController = accountSettingsController
+        self.rootTabController = tabBarController
+"""
+if creation_anchor not in text:
+    raise SystemExit("TelegramRootController creation anchor not found")
+creation_patch = """        controllers.append(accountSettingsController)
+
+        // Blatomatica: Ghost Mode and Extensions sit after Settings, so both are one tap away from the bar.
+        ExtensionManager.shared.start(context: self.context)
+        let ghostController = ghostSettingsController(context: self.context, isTab: true)
+        ghostController.tabBarItem.title = self.presentationData.strings.GhostSettings_Tab
+        ghostController.tabBarItem.image = UIImage(bundleImageName: "Chat List/Tabs/IconGhost")
+        ghostController.tabBarItem.selectedImage = UIImage(bundleImageName: "Chat List/Tabs/IconGhost")
+        controllers.append(ghostController)
+
+        let extensionsTab = extensionsController(context: self.context)
+        controllers.append(extensionsTab)
+                
+        let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
+        let settingsIndex = controllers.firstIndex(where: { $0 === accountSettingsController }) ?? chatsIndex
+        tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? settingsIndex : chatsIndex)
+        
+        self.contactsController = contactsController
+        self.callListController = callListController
+        self.newsController = newsController
+        self.chatListController = chatListController
+        self.accountSettingsController = accountSettingsController
+        self.ghostController = ghostController
+        self.extensionsController = extensionsTab
+        self.rootTabController = tabBarController
+"""
+text = text.replace(creation_anchor, creation_patch, 1)
+
+update_anchor = """        controllers.append(self.chatListController!)
+        controllers.append(self.accountSettingsController!)
+"""
+if update_anchor not in text:
+    raise SystemExit("TelegramRootController update anchor not found")
+text = text.replace(update_anchor, update_anchor + """        if let ghostController = self.ghostController {
+            controllers.append(ghostController)
+        }
+        if let extensionsController = self.extensionsController {
+            controllers.append(extensionsController)
+        }
+""", 1)
+path.write_text(text, encoding="utf-8")
+PY
+
+echo "extensions applied: Ghost and Extensions tabs, script runtime and editor, document sharing"

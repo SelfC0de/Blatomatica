@@ -1,0 +1,782 @@
+import Foundation
+import JavaScriptCore
+import TelegramCore
+import AccountContext
+import Postbox
+import SwiftSignalKit
+import UIKit
+
+enum ExtensionLogLevel: String {
+    case info = "Info"
+    case warning = "Warning"
+    case fault = "Fault"
+}
+
+/// Runs one enabled script in its own `JSContext`. The lifecycle follows the desktop build: load → `defineScript`
+/// → `setup(tg)` → work → `cleanup()` → `onUnload()`. A script that fails five times in a row is switched off.
+/// Timers are implemented in JS with a single native runloop hint, so `setInterval` cannot outlive a stop.
+final class ExtensionRuntime {
+    private final class Instance {
+        let id: String
+        let entry: URL
+        let root: URL
+        let js: JSContext
+        var modules: [String: JSValue] = [:]
+        var currentURL: URL
+        var unloads: [JSValue] = []
+        var cleanup: JSValue?
+        var definition: JSValue?
+        var running = true
+        var armTimer: Timer?
+        var calling = false
+        var pendingFault: String?
+
+        init(id: String, entry: URL, root: URL, js: JSContext) {
+            self.id = id
+            self.entry = entry
+            self.root = root
+            self.currentURL = entry
+            self.js = js
+        }
+    }
+
+    weak var context: AccountContext?
+    var snapshot: () -> GhostSettings = { GhostSettings() }
+    var granted: (String) -> [String] = { _ in [] }
+    var log: (String, ExtensionLogLevel, String) -> Void = { _, _, _ in }
+    var fault: (String, String) -> Void = { _, _ in }
+    var succeeded: (String) -> Void = { _ in }
+    var changed: () -> Void = {}
+
+    private var instances: [String: Instance] = [:]
+    private var fetchTasks: [String: URLSessionDataTask] = [:]
+    private var fetchResults: [String: (status: Int, body: String, error: String?)] = [:]
+    private var nextFetch = 1
+
+    func isRunning(_ id: String) -> Bool {
+        return self.instances[id] != nil
+    }
+
+    // MARK: - Lifecycle
+
+    /// Loads and starts `script`. Returns false when the load or `setup` failed; the reason went to `fault`.
+    @discardableResult
+    func run(_ script: ExtensionScript, context: AccountContext, snapshot: GhostSettings) -> Bool {
+        self.stop(script.id)
+        guard let js = JSContext() else {
+            self.fault(script.id, "JavaScriptCore is unavailable.")
+            return false
+        }
+        let instance = Instance(id: script.id, entry: script.entry, root: script.root, js: js)
+        self.instances[script.id] = instance
+        instance.calling = true
+        defer { instance.calling = false }
+
+        js.exceptionHandler = { [weak self, weak instance] _, exception in
+            guard let self, let value = exception else {
+                return
+            }
+            let text = value.toString() ?? "Unknown script error"
+            if let instance, instance.calling {
+                instance.pendingFault = text
+            } else {
+                self.fault(script.id, text)
+            }
+        }
+
+        self.installNatives(instance)
+        _ = js.evaluateScript(Self.glue, withSourceURL: URL(string: "blatomatica://tg.js"))
+        if let exception = js.exception {
+            self.fault(script.id, exception.toString() ?? "Could not prepare the script API.")
+            self.stop(script.id)
+            return false
+        }
+
+        let definition: JSValue
+        do {
+            let exports = try self.loadModule(script.entry, instance: instance, stack: [])
+            var value: JSValue?
+            if let candidate = exports.objectForKeyedSubscript("default"), !candidate.isUndefined {
+                value = candidate
+            } else if let set = js.objectForKeyedSubscript("__definition"), !set.isUndefined {
+                value = set
+            }
+            guard let resolved = value, resolved.isObject else {
+                self.fault(script.id, "The default export isn't defineScript({ ... }).")
+                self.stop(script.id)
+                return false
+            }
+            definition = resolved
+        } catch {
+            self.fault(script.id, error.localizedDescription)
+            self.stop(script.id)
+            return false
+        }
+        instance.definition = definition
+
+        if let declared = definition.objectForKeyedSubscript("permissions"), !declared.isUndefined {
+            self.fault(script.id, "'permissions' is now 'grants'.")
+            self.stop(script.id)
+            return false
+        }
+
+        guard let setup = definition.objectForKeyedSubscript("setup"), setup.isFunction else {
+            self.fault(script.id, "defineScript({ ... }) has no setup(tg) function.")
+            self.stop(script.id)
+            return false
+        }
+
+        js.exception = nil
+        instance.pendingFault = nil
+        let tg = js.objectForKeyedSubscript("tg")!
+        let result = setup.call(withArguments: [tg])
+        if let pending = instance.pendingFault {
+            instance.pendingFault = nil
+            self.fault(script.id, pending)
+            self.stop(script.id)
+            return false
+        }
+        if let result, result.isFunction {
+            instance.cleanup = result
+        }
+        self.log(script.id, .info, "started")
+        self.changed()
+        return true
+    }
+
+    /// Calls the cleanup and every `onUnload`, then drops the context. Safe on a script that never started.
+    func stop(_ id: String) {
+        guard let instance = self.instances.removeValue(forKey: id) else {
+            return
+        }
+        instance.running = false
+        instance.armTimer?.invalidate()
+        instance.armTimer = nil
+        if let cleanup = instance.cleanup {
+            _ = cleanup.call(withArguments: [])
+        }
+        for unload in instance.unloads.reversed() {
+            _ = unload.call(withArguments: [])
+        }
+        for task in self.fetchTasks.values {
+            task.cancel()
+        }
+        self.fetchTasks.removeAll()
+        instance.js.exceptionHandler = nil
+        instance.cleanup = nil
+        instance.unloads.removeAll()
+        instance.modules.removeAll()
+        self.log(id, .info, "stopped")
+        self.changed()
+    }
+
+    func stopAll() {
+        for id in Array(self.instances.keys) {
+            self.stop(id)
+        }
+    }
+
+    // MARK: - Modules
+
+    private func loadModule(_ url: URL, instance: Instance, stack: [String]) throws -> JSValue {
+        let key = url.standardizedFileURL.path
+        if let cached = instance.modules[key] {
+            return cached
+        }
+        if stack.contains(key) {
+            throw Self.error("Circular import: \(url.lastPathComponent)")
+        }
+        let source: String
+        do {
+            source = try String(contentsOf: url, encoding: .utf8)
+        } catch {
+            throw Self.error("Can't read \(url.lastPathComponent): \(error.localizedDescription)")
+        }
+        let isTypeScript = ["ts", "mts"].contains(url.pathExtension.lowercased())
+        let code = Self.transpile(source, isTypeScript: isTypeScript)
+        let wrapper = """
+(function(__require, __exports, __module) {
+"use strict";
+\(code)
+return __module.exports;
+})
+"""
+        let module = JSValue(newObjectIn: instance.js)!
+        let exports = JSValue(newObjectIn: instance.js)!
+        module.setObject(exports, forKeyedSubscript: "exports" as NSString)
+        let requireBlock: @convention(block) (String) -> JSValue = { [weak instance] specifier in
+            guard let instance else {
+                return JSValue(undefinedIn: nil)
+            }
+            let js = instance.js
+            do {
+                if specifier == "tele" {
+                    return Self.teleModule(in: js)
+                }
+                guard let target = self.resolve(specifier, from: url, root: instance.root) else {
+                    throw Self.error("Only relative imports, 'tele' and files in the scripts folder: \(specifier)")
+                }
+                return try self.loadModule(target, instance: instance, stack: stack + [key])
+            } catch {
+                js.exception = JSValue(newErrorFromMessage: error.localizedDescription, in: js)
+                return JSValue(undefinedIn: js)
+            }
+        }
+        let requireValue = JSValue(object: unsafeBitCast(requireBlock, to: AnyObject.self), in: instance.js)!
+        let previous = instance.currentURL
+        instance.currentURL = url
+        var function = instance.js.evaluateScript(wrapper, withSourceURL: url)
+        if let exception = instance.js.exception {
+            instance.js.exception = nil
+            instance.currentURL = previous
+            throw Self.error(exception.toString() ?? "Could not compile \(url.lastPathComponent)")
+        }
+        if function?.isFunction == false {
+            function = nil
+        }
+        guard let function else {
+            instance.currentURL = previous
+            throw Self.error("Could not compile \(url.lastPathComponent)")
+        }
+        let value = function.call(withArguments: [requireValue as Any, exports, module])
+        instance.currentURL = previous
+        if let exception = instance.js.exception {
+            instance.js.exception = nil
+            throw Self.error(exception.toString() ?? "Could not run \(url.lastPathComponent)")
+        }
+        let result = module.objectForKeyedSubscript("exports") ?? value ?? exports
+        instance.modules[key] = result
+        return result
+    }
+
+    private func resolve(_ specifier: String, from url: URL, root: URL) -> URL? {
+        guard !specifier.isEmpty, !specifier.hasPrefix("/"), !specifier.hasPrefix("http") else {
+            return nil
+        }
+        let candidatesRoot = url.deletingLastPathComponent()
+        let bases = [candidatesRoot, root]
+        let rootPath = root.standardizedFileURL.path
+        for base in bases {
+            let raw = URL(fileURLWithPath: specifier, relativeTo: base).standardizedFileURL
+            guard raw.path.hasPrefix(rootPath) else {
+                continue
+            }
+            let extensions = ["", ".js", ".mjs", ".ts", ".mts"]
+            for suffix in extensions {
+                let path = suffix.isEmpty ? raw : URL(fileURLWithPath: raw.path + suffix)
+                if FileManager.default.fileExists(atPath: path.path) {
+                    return path
+                }
+            }
+            for index in ["index.js", "index.ts"] {
+                let path = raw.appendingPathComponent(index)
+                if FileManager.default.fileExists(atPath: path.path) {
+                    return path
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func teleModule(in js: JSContext) -> JSValue {
+        let object = JSValue(newObjectIn: js)!
+        if let error = js.evaluateScript("""
+        (class TeleError extends Error {
+          constructor(code, message, grant) { super(message || code); this.name = 'TeleError'; this.code = code; this.grant = grant; }
+        })
+        """) {
+            object.setObject(error, forKeyedSubscript: "TeleError" as NSString)
+        }
+        if let error = js.evaluateScript("""
+        (class RpcError extends Error {
+          constructor(code, type) { super(type); this.name = 'RpcError'; this.code = code; this.type = type; }
+        })
+        """) {
+            object.setObject(error, forKeyedSubscript: "RpcError" as NSString)
+        }
+        return object
+    }
+
+    // MARK: - Natives
+
+    private func installNatives(_ instance: Instance) {
+        let js = instance.js
+        let id = instance.id
+
+        func set(_ name: String, _ block: Any) {
+            js.setObject(block, forKeyedSubscript: name as NSString)
+        }
+
+        let logBlock: @convention(block) (String, String) -> Void = { [weak self] level, text in
+            guard let self else { return }
+            let kind: ExtensionLogLevel = level == "warning" ? .warning : (level == "fault" ? .fault : .info)
+            self.log(id, kind, text)
+            self.changed()
+        }
+        set("__log", logBlock)
+
+        let storageGet: @convention(block) (String) -> String? = { key in
+            return UserDefaults.standard.string(forKey: Self.storageKey(id, key))
+        }
+        set("__storageGet", storageGet)
+
+        let storageSet: @convention(block) (String, String) -> Void = { key, value in
+            UserDefaults.standard.set(value, forKey: Self.storageKey(id, key))
+        }
+        set("__storageSet", storageSet)
+
+        let storageRemove: @convention(block) (String) -> Void = { key in
+            UserDefaults.standard.removeObject(forKey: Self.storageKey(id, key))
+        }
+        set("__storageRemove", storageRemove)
+
+        let storageKeys: @convention(block) () -> [String] = {
+            let prefix = "blatomatica.script." + id + "."
+            return UserDefaults.standard.dictionaryRepresentation().keys
+                .filter { $0.hasPrefix(prefix) }
+                .map { String($0.dropFirst(prefix.count)) }
+                .sorted()
+        }
+        set("__storageKeys", storageKeys)
+
+        let storageClear: @convention(block) () -> Void = {
+            let prefix = "blatomatica.script." + id + "."
+            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        set("__storageClear", storageClear)
+
+        let grants: @convention(block) (String) -> Bool = { [weak self] grant in
+            guard let self else { return false }
+            return self.granted(id).contains(grant)
+        }
+        set("__granted", grants)
+
+        let ghostAll: @convention(block) () -> String = { [weak self] in
+            guard let self else { return "{}" }
+            let ghost = self.snapshot().global
+            let object: [String: Bool] = [
+                "read": ghost.read, "readOnReply": ghost.readOnReply, "typing": ghost.typing,
+                "online": ghost.online, "stories": ghost.stories
+            ]
+            let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8)
+            return String(decoding: data, as: UTF8.self)
+        }
+        set("__ghostAll", ghostAll)
+
+        let ghostSet: @convention(block) (String, Bool) -> Void = { [weak self] key, value in
+            guard let self, let context = self.context else { return }
+            let _ = updateGhostSettingsInteractively(postbox: context.account.postbox, { settings in
+                var settings = settings
+                switch key {
+                case "read": settings.global.read = value
+                case "readOnReply": settings.global.readOnReply = value
+                case "typing": settings.global.typing = value
+                case "online": settings.global.online = value
+                case "stories": settings.global.stories = value
+                default: break
+                }
+                return settings
+            }).start()
+            self.changed()
+        }
+        set("__ghostSet", ghostSet)
+
+        let area = ExtensionStore.shared.area(id: id)
+        let fsResolve: (String) -> URL? = { relative in
+            let clean = relative.replacingOccurrences(of: "..", with: "__")
+            let url = area.appendingPathComponent(clean)
+            guard url.standardizedFileURL.path.hasPrefix(area.standardizedFileURL.path) else { return nil }
+            return url
+        }
+        let fsRead: @convention(block) (String) -> String? = { path in
+            guard let url = fsResolve(path) else { return nil }
+            return try? String(contentsOf: url, encoding: .utf8)
+        }
+        set("__fsRead", fsRead)
+        let fsWrite: @convention(block) (String, String) -> Bool = { path, text in
+            guard let url = fsResolve(path) else { return false }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            return (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil
+        }
+        set("__fsWrite", fsWrite)
+        let fsExists: @convention(block) (String) -> Bool = { path in
+            guard let url = fsResolve(path) else { return false }
+            return FileManager.default.fileExists(atPath: url.path)
+        }
+        set("__fsExists", fsExists)
+        let fsList: @convention(block) (String) -> [String] = { path in
+            guard let url = fsResolve(path),
+                  let list = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return [] }
+            return list.sorted()
+        }
+        set("__fsList", fsList)
+        let fsRemove: @convention(block) (String) -> Void = { path in
+            guard let url = fsResolve(path) else { return }
+            try? FileManager.default.removeItem(at: url)
+        }
+        set("__fsRemove", fsRemove)
+
+        let optionsGet: @convention(block) (String) -> String? = { key in
+            return UserDefaults.standard.string(forKey: "blatomatica.option." + key)
+        }
+        set("__optionsGet", optionsGet)
+        let optionsSet: @convention(block) (String, String) -> Void = { key, value in
+            UserDefaults.standard.set(value, forKey: "blatomatica.option." + key)
+        }
+        set("__optionsSet", optionsSet)
+        let optionsKeys: @convention(block) () -> [String] = {
+            let prefix = "blatomatica.option."
+            return UserDefaults.standard.dictionaryRepresentation().keys
+                .filter { $0.hasPrefix(prefix) }
+                .map { String($0.dropFirst(prefix.count)) }
+                .sorted()
+        }
+        set("__optionsKeys", optionsKeys)
+
+        let onUnload: @convention(block) (JSValue) -> Void = { [weak instance] function in
+            guard let instance, function.isFunction else { return }
+            instance.unloads.append(function)
+        }
+        set("__onUnload", onUnload)
+
+        let arm: @convention(block) (Double) -> Void = { [weak instance] milliseconds in
+            guard let instance else { return }
+            instance.armTimer?.invalidate()
+            let interval = max(0.01, milliseconds / 1000.0)
+            let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false, block: { [weak instance, weak self] _ in
+                guard let instance, instance.running else { return }
+                instance.calling = true
+                _ = instance.js.evaluateScript("__fireDue(Date.now())")
+                instance.calling = false
+                guard let self else { return }
+                if let pending = instance.pendingFault {
+                    instance.pendingFault = nil
+                    self.fault(id, pending)
+                } else {
+                    self.succeeded(id)
+                }
+            })
+            RunLoop.main.add(timer, forMode: .common)
+            instance.armTimer = timer
+        }
+        set("__arm", arm)
+
+        let scriptId: @convention(block) () -> String = { id }
+        set("__scriptId", scriptId)
+        let scriptPath: @convention(block) () -> String = { instance.entry.path }
+        set("__scriptPath", scriptPath)
+
+        let notify: @convention(block) () -> Void = { [weak self] in
+            self?.changed()
+        }
+        set("__changed", notify)
+
+        let fetch: @convention(block) (String) -> Double = { [weak self] url in
+            guard let self, let context = self.context else { return 0 }
+            guard URL(string: url)?.scheme?.hasPrefix("http") == true else {
+                self.log(id, .warning, "fetch: not an HTTP URL: \(url)")
+                return 0
+            }
+            self.nextFetch += 1
+            let requestId = self.nextFetch
+            var request = URLRequest(url: URL(string: url)!)
+            request.timeoutInterval = 30
+            let task = URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    let body = data.flatMap { String(data: $0.prefix(1_048_576), encoding: .utf8) } ?? ""
+                    self.fetchResults[String(requestId)] = (status, body, error?.localizedDescription)
+                    self.fetchTasks.removeValue(forKey: String(requestId))
+                    if let instance = self.instances[id] {
+                        instance.calling = true
+                        _ = instance.js.evaluateScript("__fetchDone(\(requestId))")
+                        instance.calling = false
+                        if let pending = instance.pendingFault {
+                            instance.pendingFault = nil
+                            self.fault(id, pending)
+                        }
+                    }
+                    self.fetchResults.removeValue(forKey: String(requestId))
+                }
+            }
+            self.fetchTasks[String(requestId)] = task
+            task.resume()
+            _ = context
+            return Double(requestId)
+        }
+        set("__fetch", fetch)
+
+        let fetchBody: @convention(block) (Double) -> String = { [weak self] raw in
+            return self?.fetchResults[String(Int(raw))]?.body ?? ""
+        }
+        set("__fetchBody", fetchBody)
+        let fetchStatus: @convention(block) (Double) -> Double = { [weak self] raw in
+            return Double(self?.fetchResults[String(Int(raw))]?.status ?? 0)
+        }
+        set("__fetchStatus", fetchStatus)
+        let fetchError: @convention(block) (Double) -> String = { [weak self] raw in
+            return self?.fetchResults[String(Int(raw))]?.error ?? ""
+        }
+        set("__fetchError", fetchError)
+    }
+
+    private static func storageKey(_ id: String, _ key: String) -> String {
+        return "blatomatica.script." + id + "." + key
+    }
+
+    static func error(_ text: String) -> NSError {
+        return NSError(domain: "Blatomatica.Extensions", code: 1, userInfo: [NSLocalizedDescriptionKey: text])
+    }
+
+    // MARK: - Source transform
+
+    /// Strips ESM keywords into a CommonJS-ish wrapper and erases the TypeScript bits JSC does not parse.
+    /// Deliberately reuses the desktop rules: relative imports only, `tele` and files in the folder.
+    static func transpile(_ source: String, isTypeScript: Bool) -> String {
+        var text = source
+        if isTypeScript {
+            text = eraseTypes(text)
+        }
+        var exported: [String] = []
+        text = replace(text, #"export\s+default\s+"#, "__exports.default = ")
+        text = replace(text, #"export\s+\*\s+from\s+['"]([^'"]+)['"]"#, "Object.assign(__exports, __require('$1'))")
+        text = replace(text, #"export\s+(async\s+)?function\s+([A-Za-z_$][A-Za-z0-9_$]*)"#, "$1function $2", collect: &exported, group: 2)
+        text = replace(text, #"export\s+(const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)"#, "$1 $2", collect: &exported, group: 2)
+        text = replace(text, #"export\s+class\s+([A-Za-z_$][A-Za-z0-9_$]*)"#, "class $1", collect: &exported, group: 1)
+        if let regex = try? NSRegularExpression(pattern: #"export\s*\{([^}]*)\}"#) {
+            let range = NSRange(text.startIndex..., in: text)
+            var removed: [NSRange] = []
+            for match in regex.matches(in: text, range: range) {
+                guard let bodyRange = Range(match.range(at: 1), in: text) else { continue }
+                for part in text[bodyRange].split(separator: ",") {
+                    let pieces = part.split(separator: " ", omittingEmptySubsequences: true)
+                    if pieces.count == 3, pieces[1] == "as" {
+                        exported.append("\(pieces[2]) = \(pieces[0])")
+                    } else if let name = pieces.first {
+                        exported.append("\(name) = \(name)")
+                    }
+                }
+                removed.append(match.range)
+            }
+            for range in removed.reversed() {
+                if let swiftRange = Range(range, in: text) {
+                    text.replaceSubrange(swiftRange, with: "")
+                }
+            }
+        }
+        text = replace(text, #"import\s+\*\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s+['"]([^'"]+)['"]"#, "const $1 = __require('$2')")
+        text = replace(text, #"import\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s+['"]([^'"]+)['"]"#, "const $1 = __require('$2').default")
+        text = replace(text, #"import\s*\{([^}]*)\}\s*from\s+['"]([^'"]+)['"]"#, "const {$1} = __require('$2')")
+        text = replace(text, #"import\s+['"]([^'"]+)['"]"#, "__require('$1')")
+        if !exported.isEmpty {
+            text += "\n" + exported.map { "__exports.\($0);" }.joined(separator: "\n")
+        }
+        return text
+    }
+
+    private static func eraseTypes(_ source: String) -> String {
+        var text = source
+        text = removeBlocks(text, keyword: "interface")
+        text = replace(text, #"(?m)^\s*(export\s+)?(declare\s+)?type\s+[A-Za-z_$][A-Za-z0-9_$]*(<[^>]*>)?\s*=[^;]*;"#, "")
+        text = replace(text, #"(?m)^\s*(export\s+)?declare\s+[^;\n]+[;\n]"#, "")
+        text = replace(text, #"\breadonly\s+"#, "")
+        text = replace(text, #"\b(public|private|protected)\s+"#, "")
+        text = replace(text, #"\s+as\s+const\b"#, "")
+        text = replace(text, #"\s+as\s+[A-Za-z_$][A-Za-z0-9_$.<>\[\]| ]*"#, "")
+        let type = #"(?:[A-Z][A-Za-z0-9_$.]*(?:<[^>]*>)?(?:\[\])?|string|number|boolean|void|any|unknown|never|null|undefined)"#
+        text = replace(text, #":\s*"# + type + #"(\s*(?:[=,);{>\n]))"#, "$1")
+        text = replace(text, #"\?\s*:\s*"#, ": ")
+        text = replace(text, #"([A-Za-z0-9_$\)\]])!\s*([.;,)])"#, "$1$2")
+        text = replace(text, #"([A-Za-z0-9_$\)\]])!\."#, "$1.")
+        text = replace(text, #"(?<=[A-Za-z0-9_$])<[A-Z][A-Za-z0-9_$. ,]*>(?=\()"#, "")
+        return text
+    }
+
+    private static func removeBlocks(_ source: String, keyword: String) -> String {
+        var text = source
+        guard let regex = try? NSRegularExpression(pattern: #"(?m)^\s*(export\s+)?"# + keyword + #"\s+[A-Za-z_$][A-Za-z0-9_$]*(<[^>]*>)?\s*\{?"#) else {
+            return text
+        }
+        while true {
+            let range = NSRange(text.startIndex..., in: text)
+            guard let match = regex.firstMatch(in: text, range: range), let swiftRange = Range(match.range, in: text) else {
+                return text
+            }
+            var depth = 0
+            var index = swiftRange.upperBound
+            var end = swiftRange.upperBound
+            var started = false
+            while index < text.endIndex {
+                let character = text[index]
+                if character == "{" {
+                    depth += 1
+                    started = true
+                } else if character == "}" {
+                    depth -= 1
+                    if depth == 0 && started {
+                        end = text.index(after: index)
+                        break
+                    }
+                }
+                index = text.index(after: index)
+            }
+            text.removeSubrange(swiftRange.lowerBound..<end)
+        }
+    }
+
+    private static func replace(_ source: String, _ pattern: String, _ template: String, collect: inout [String], group: Int) -> String {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else {
+            return source
+        }
+        let range = NSRange(source.startIndex..., in: source)
+        var collected: [String] = []
+        for match in regex.matches(in: source, range: range) {
+            if match.numberOfRanges > group, let swiftRange = Range(match.range(at: group), in: source) {
+                collected.append(String(source[swiftRange]))
+            }
+        }
+        collect.append(contentsOf: collected)
+        return regex.stringByReplacingMatches(in: source, range: range, withTemplate: template)
+    }
+
+    private static func replace(_ source: String, _ pattern: String, _ template: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else {
+            return source
+        }
+        let range = NSRange(source.startIndex..., in: source)
+        return regex.stringByReplacingMatches(in: source, range: range, withTemplate: template)
+    }
+
+    // MARK: - JS glue
+
+    private static let glue = #"""
+const __timers = Object.create(null);
+let __nextTimer = 1;
+function __schedule() {
+    let nearest = Infinity;
+    for (const id in __timers) nearest = Math.min(nearest, __timers[id].due);
+    if (nearest === Infinity) return;
+    __arm(Math.max(0, nearest - Date.now()));
+}
+function __fireDue(now) {
+    for (const id in __timers) {
+        const timer = __timers[id];
+        if (timer.due > now) continue;
+        if (timer.once) delete __timers[id];
+        try { timer.fn(); } catch (e) { __log('fault', String(e && e.stack || e)); }
+    }
+    __schedule();
+}
+globalThis.setTimeout = (fn, ms) => {
+    const id = __nextTimer++;
+    __timers[id] = { fn, due: Date.now() + (ms || 0), once: true };
+    __schedule();
+    return id;
+};
+globalThis.setInterval = (fn, ms) => {
+    const id = __nextTimer++;
+    __timers[id] = { fn, due: Date.now() + Math.max(1, ms || 1), once: false };
+    __schedule();
+    return id;
+};
+globalThis.clearTimeout = globalThis.clearInterval = id => {
+    delete __timers[id];
+    __schedule();
+};
+globalThis.queueMicrotask = fn => setTimeout(fn, 0);
+
+const __console = level => (...parts) => __log(level, parts.map(p => {
+    try { return typeof p === 'string' ? p : JSON.stringify(p); } catch { return String(p); }
+}).join(' '));
+globalThis.console = { log: __console('info'), info: __console('info'), debug: __console('info'), warn: __console('warning'), error: __console('fault') };
+
+const __fetches = Object.create(null);
+globalThis.fetch = (url, options) => new Promise((resolve, reject) => {
+    const id = __fetch(String(url));
+    if (!id) return reject(new Error('Not an HTTP URL'));
+    __fetches[id] = { resolve, reject };
+});
+function __fetchDone(id) {
+    const entry = __fetches[id];
+    if (!entry) return;
+    delete __fetches[id];
+    const status = __fetchStatus(id);
+    const error = __fetchError(id);
+    if (error && !status) return entry.reject(new Error(error));
+    const body = () => __fetchBody(id);
+    entry.resolve({ ok: status >= 200 && status < 300, status, text: body, json: () => JSON.parse(body()) });
+}
+
+function __need(grant) {
+    if (__granted(grant)) return;
+    const error = new Error('not-granted: ' + grant);
+    error.code = 'not-granted';
+    error.grant = grant;
+    throw error;
+}
+
+const tg = {
+    log: (...parts) => __log('info', parts.map(String).join(' ')),
+    storage: {
+        get: key => { const value = __storageGet(String(key)); return value === null ? undefined : value; },
+        set: (key, value) => __storageSet(String(key), typeof value === 'string' ? value : JSON.stringify(value)),
+        remove: key => __storageRemove(String(key)),
+        keys: () => __storageKeys(),
+        clear: () => __storageClear(),
+        onChange: () => ({ dispose() {} }),
+    },
+    fs: {
+        read: path => { __need('fs'); return __fsRead(String(path)); },
+        write: (path, text) => { __need('fs'); return __fsWrite(String(path), String(text)); },
+        exists: path => { __need('fs'); return __fsExists(String(path)); },
+        list: path => { __need('fs'); return __fsList(String(path)); },
+        remove: path => { __need('fs'); __fsRemove(String(path)); },
+        path: () => { __need('fs'); return __scriptPath(); },
+    },
+    ghost: {
+        all: () => { __need('ghost'); return JSON.parse(__ghostAll()); },
+        set: (key, value) => { __need('ghost'); __ghostSet(String(key), !!value); },
+        onChange: () => ({ dispose() {} }),
+    },
+    options: {
+        get: key => { __need('options'); const value = __optionsGet(String(key)); return value === null ? undefined : { value }; },
+        set: (key, value) => { __need('options'); __optionsSet(String(key), String(value)); },
+        keys: () => { __need('options'); return __optionsKeys(); },
+        onChange: () => ({ dispose() {} }),
+    },
+    app: {
+        window: { setTitle: () => {}, getTitle: () => '' },
+        get version() { return 'Blatomatica iOS'; },
+    },
+    ui: {
+        header: text => ({ kind: 'header', text }),
+        check: options => ({ kind: 'check', ...options }),
+        input: options => ({ kind: 'input', ...options }),
+        button: options => ({ kind: 'button', ...options }),
+        settingsPage: options => ({ ...options, invalidate() {} }),
+    },
+    registerSettings: page => { globalThis.__settingsPage = page; },
+    onUnload: fn => { __onUnload(fn); return { dispose() {} }; },
+    interceptRpc: () => ({ dispose() {} }),
+    interceptUpdate: () => ({ dispose() {} }),
+    interceptLink: () => ({ dispose() {} }),
+    interceptNotification: () => ({ dispose() {} }),
+    onUpdate: () => ({ dispose() {} }),
+    registerQuickAction: () => ({ dispose() {} }),
+    registerButton: () => ({ dispose() {} }),
+    registerShortcut: () => ({ dispose() {} }),
+    schedule: () => ({ dispose() {} }),
+};
+globalThis.tg = tg;
+globalThis.defineScript = definition => { globalThis.__definition = definition; return definition; };
+globalThis.TeleError = class TeleError extends Error {
+    constructor(code, message, grant) { super(message || code); this.name = 'TeleError'; this.code = code; this.grant = grant; }
+};
+globalThis.RpcError = class RpcError extends Error {
+    constructor(code, type) { super(type); this.name = 'RpcError'; this.code = code; this.type = type; }
+};
+"""#
+}

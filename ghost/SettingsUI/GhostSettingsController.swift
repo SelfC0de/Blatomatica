@@ -249,7 +249,7 @@ private func ghostSettingsControllerEntries(presentationData: PresentationData, 
     return entries
 }
 
-public func ghostSettingsController(context: AccountContext, peerId: PeerId? = nil) -> ViewController {
+public func ghostSettingsController(context: AccountContext, peerId: PeerId? = nil, isTab: Bool = false) -> ViewController {
     let arguments = GhostSettingsControllerArguments(peerId: peerId, update: { settings in
         GhostSettingsState.shared.update?(settings)
     })
@@ -263,12 +263,12 @@ public func ghostSettingsController(context: AccountContext, peerId: PeerId? = n
         var presentationData = presentationData
         presentationData = presentationData.withUpdated(theme: presentationData.theme.withModalBlocksBackground())
 
-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.GhostSettings_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.GhostSettings_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: isTab ? nil : ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: ghostSettingsControllerEntries(presentationData: presentationData, settings: settings, peerId: peerId), style: .blocks, animateChanges: true)
 
         return (controllerState, (listState, arguments))
     })
-    controller.navigationPresentation = .modal
+    controller.navigationPresentation = isTab ? .master : .modal
 
     GhostSettingsState.shared.update = { [weak context] settings in
         guard let context else {
