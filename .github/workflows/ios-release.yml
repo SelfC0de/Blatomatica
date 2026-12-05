@@ -155,8 +155,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" dist/* \
-            --title "Blatomatica iOS $TAG" \
-            --notes "Не подписанный IPA (unsigned), минимум iOS 15. Установка: Sideloadly / SideStore / AltStore со своим Apple ID. Бесплатная подпись живёт 7 дней. Сборка из upstream Telegram-iOS \`$UPSTREAM_SHA\`; брендинг имени и Ghost Mode (чтение, печать, онлайн, истории)."
+          notes="Не подписанный IPA (unsigned), минимум iOS 15. Установка: Sideloadly / SideStore / AltStore со своим Apple ID. Бесплатная подпись живёт 7 дней. Сборка из upstream Telegram-iOS \`$UPSTREAM_SHA\`; брендинг имени и Ghost Mode (чтение, печать, онлайн, истории)."
+          # The workspace root is not a git repository (the repo is checked out into overlay/), so
+          # every gh call must be told the repo explicitly.
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$REPO" --clobber
+            gh release edit "$TAG" --repo "$REPO" --title "Blatomatica iOS $TAG" --notes "$notes"
+          else
+            gh release create "$TAG" dist/* \
+              --repo "$REPO" \
+              --title "Blatomatica iOS $TAG" \
+              --notes "$notes"
+          fi
+          gh release view "$TAG" --repo "$REPO" --json tagName,assets --jq '.tagName, (.assets[] | "\(.name) \(.size)")'
