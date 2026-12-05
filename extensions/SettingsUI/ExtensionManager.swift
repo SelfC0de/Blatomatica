@@ -36,6 +36,7 @@ public final class ExtensionManager {
     private var updateTask: URLSessionDataTask?
     private var lastUpdateCheck: [String: Date] = [:]
     private var checkingUpdates = false
+    private var glueStamp: String?
     private(set) var updatesAvailable: [String: String] = [:]
 
     private init() {}
@@ -250,6 +251,9 @@ public final class ExtensionManager {
         case let .installed(id), let .exists(id):
             self.appendLog(id, .info, "installed from a file")
             self.stamps[id] = self.currentStamp(id)
+            if self.store.isEnabled(id) {
+                _ = self.reload(id)
+            }
             self.notify()
             completion(nil)
         case let .failed(text):
@@ -295,6 +299,9 @@ public final class ExtensionManager {
                 case let .installed(id), let .exists(id):
                     self.appendLog(id, .info, "installed from \(url.absoluteString)")
                     self.stamps[id] = self.currentStamp(id)
+                    if self.store.isEnabled(id) {
+                        _ = self.reload(id)
+                    }
                     self.notify()
                     completion(nil)
                 case let .failed(text):
@@ -332,8 +339,18 @@ public final class ExtensionManager {
         return error
     }
 
-    func save(id: String, name: String, code: String, grants: [String]) -> String? {
-        let error = self.store.save(id: id, name: name, code: code, grants: grants)
+    /// Makes an empty script and returns its id. The editor is opened on it by the tab; a new script stays off.
+    func create() -> String? {
+        let id = self.store.create()
+        if let id {
+            self.appendLog(id, .info, "created")
+            self.stamps[id] = self.currentStamp(id)
+            self.notify()
+        }
+        return id
+    }
+
+    func save(id: String, name: String, code: String, grants: [String]) -> String? {        let error = self.store.save(id: id, name: name, code: code, grants: grants)
         if error == nil {
             self.failures[id] = 0
             self.stamps[id] = self.currentStamp(id)
@@ -372,11 +389,39 @@ public final class ExtensionManager {
         })
         RunLoop.main.add(timer, forMode: .common)
         self.watcher = timer
+        self.glueStamp = self.apiStamp()
         self.scanForChanges(initial: true)
+    }
+
+    /// Changing the shared API helpers restarts every running script, so a new helper can be tried without a rebuild.
+    private func apiStamp() -> String? {
+        let url = self.store.apiDirectory.appendingPathComponent("glue.js")
+        guard let attributes = try? self.fileManager.attributesOfItem(atPath: url.path) else {
+            return nil
+        }
+        let date = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let size = (attributes[.size] as? NSNumber)?.intValue ?? 0
+        return "\(size):\(date)"
+    }
+
+    private func reloadRunningScripts() {
+        guard let context = self.context else {
+            return
+        }
+        for script in self.store.scripts() where self.store.isEnabled(script.id) && self.store.covers(script.grants, id: script.id) {
+            self.runtime.stop(script.id)
+            _ = self.runtime.run(script, context: context, snapshot: self.ghost)
+        }
     }
 
     /// Picks up files added, removed or saved from Files. New files stay off; a saved running file restarts.
     private func scanForChanges(initial: Bool = false) {
+        let currentGlue = self.apiStamp()
+        if currentGlue != self.glueStamp {
+            self.glueStamp = currentGlue
+            self.reloadRunningScripts()
+            self.notify()
+        }
         let scripts = self.store.scripts()
         let ids = Set(scripts.map { $0.id })
         var changed = false

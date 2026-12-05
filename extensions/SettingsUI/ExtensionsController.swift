@@ -131,6 +131,7 @@ private final class ListArguments {
     var open: (Int) -> Void = { _ in }
     var action: (String) -> Void = { _ in }
     var pushDetail: ((Int) -> Void)?
+    var newScript: (() -> Void)?
 }
 
 /// The Extensions tab. Scripts live in Documents/Blatomatica/Extensions, which the Files app shows because the
@@ -181,7 +182,9 @@ public func extensionsController(context: AccountContext) -> ViewController {
             arguments.pushDetail?(index)
         }
         arguments.action = { title in
-            if title.contains("File") || title.contains("файла") {
+            if title.contains("New Script") || title.contains("Новый скрипт") {
+                arguments.newScript?()
+            } else if title.contains("File") || title.contains("файла") {
                 self_pickFile(context: context) { message in
                     if let message {
                         self_alert(context, message)
@@ -235,7 +238,8 @@ public func extensionsController(context: AccountContext) -> ViewController {
         entries.append(.action(index: 1, title: T("Install from a Link", "Установить по ссылке")))
         entries.append(.action(index: 2, title: T("Check for Updates", "Проверить обновления")))
         entries.append(.action(index: 3, title: T("Open the Scripts Folder", "Открыть папку скриптов")))
-        entries.append(.footer(L("Grants are asked before the first start and can be revoked on the script page. Logs stay in memory.", "Разрешения спрашиваются перед первым запуском и отзываются на странице скрипта. Журнал хранится в памяти.")))
+        entries.append(.action(index: 4, title: T("New Script", "Новый скрипт")))
+        entries.append(.footer(L("No rebuild is needed for a new script: put it in the folder, or write it here. API helpers can be edited in Blatomatica/api/glue.js. Grants are asked before the first start and can be revoked on the script page. Logs stay in memory.", "Для нового скрипта не нужна пересборка: положите файл в папку или напишите его здесь. Хелперы API редактируются в Blatomatica/api/glue.js. Разрешения спрашиваются перед первым запуском и отзываются на странице скрипта. Журнал хранится в памяти.")))
 
         let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(T("Extensions", "Расширения")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: nil)
         let list = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
@@ -251,6 +255,13 @@ public func extensionsController(context: AccountContext) -> ViewController {
         let scripts = ExtensionStore.shared.scripts()
         guard index >= 0 && index < scripts.count else { return }
         controller.push(extensionDetailController(context: context, id: scripts[index].id, onChange: bump))
+    }
+    arguments.newScript = {
+        guard let id = manager.create() else {
+            self_alert(context, T("Could not create the file.", "Не удалось создать файл."))
+            return
+        }
+        controller.push(extensionEditorController(context: context, id: id, onChange: bump))
     }
     return controller
 }
@@ -648,7 +659,9 @@ private func extensionEditorController(context: AccountContext, id: String, onCh
     |> map { presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
         var presentationData = presentationData
         presentationData = presentationData.withUpdated(theme: presentationData.theme.withModalBlocksBackground())
-        let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(T("Edit Script", "Изменить скрипт")), leftNavigationButton: nil, rightNavigationButton: ItemListNavigationButton(content: .text(presentationData.strings.Common_Done), style: .bold, enabled: true, action: {}), backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(T("Edit Script", "Изменить скрипт")), leftNavigationButton: nil, rightNavigationButton: ItemListNavigationButton(content: .text(presentationData.strings.Common_Done), style: .bold, enabled: true, action: {
+            arguments.save()
+        }), backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let entries: [EditorEntry] = [
             .name(name, "My script"),
             .grants(grants, "ghost, network"),

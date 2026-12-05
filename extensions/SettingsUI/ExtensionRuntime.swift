@@ -30,6 +30,7 @@ final class ExtensionRuntime {
         var armTimer: Timer?
         var calling = false
         var pendingFault: String?
+        var fetchIds: Set<String> = []
 
         init(id: String, entry: URL, root: URL, js: JSContext) {
             self.id = id
@@ -90,6 +91,13 @@ final class ExtensionRuntime {
             self.fault(script.id, exception.toString() ?? "Could not prepare the script API.")
             self.stop(script.id)
             return false
+        }
+        if let glue = ExtensionStore.shared.apiGlue() {
+            _ = js.evaluateScript(glue, withSourceURL: ExtensionStore.shared.apiDirectory.appendingPathComponent("glue.js"))
+            if let exception = js.exception {
+                js.exception = nil
+                self.log(script.id, .warning, "api/glue.js failed: \(exception.toString() ?? "unknown error")")
+            }
         }
 
         let definition: JSValue
@@ -158,10 +166,10 @@ final class ExtensionRuntime {
         for unload in instance.unloads.reversed() {
             _ = unload.call(withArguments: [])
         }
-        for task in self.fetchTasks.values {
-            task.cancel()
+        for requestId in instance.fetchIds {
+            self.fetchTasks.removeValue(forKey: requestId)?.cancel()
         }
-        self.fetchTasks.removeAll()
+        instance.fetchIds.removeAll()
         instance.js.exceptionHandler = nil
         instance.cleanup = nil
         instance.unloads.removeAll()
@@ -491,6 +499,7 @@ return __module.exports;
                     self.fetchResults[String(requestId)] = (status, body, error?.localizedDescription)
                     self.fetchTasks.removeValue(forKey: String(requestId))
                     if let instance = self.instances[id] {
+                        instance.fetchIds.remove(String(requestId))
                         instance.calling = true
                         _ = instance.js.evaluateScript("__fetchDone(\(requestId))")
                         instance.calling = false
@@ -503,6 +512,7 @@ return __module.exports;
                 }
             }
             self.fetchTasks[String(requestId)] = task
+            self.instances[id]?.fetchIds.insert(String(requestId))
             task.resume()
             _ = context
             return Double(requestId)

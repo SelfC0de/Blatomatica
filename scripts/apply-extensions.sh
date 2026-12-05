@@ -76,11 +76,14 @@ python3 - "$postbox_allowlist" "$postbox_importers" <<'PY'
 import pathlib
 import sys
 
-entries = [
-    "submodules/SettingsUI/Sources/ExtensionStore.swift",
-    "submodules/SettingsUI/Sources/ExtensionRuntime.swift",
+imports = [
     "submodules/SettingsUI/Sources/ExtensionManager.swift",
+    "submodules/SettingsUI/Sources/ExtensionRuntime.swift",
     "submodules/SettingsUI/Sources/ExtensionsController.swift",
+]
+accesses = [
+    "submodules/SettingsUI/Sources/ExtensionManager.swift",
+    "submodules/SettingsUI/Sources/ExtensionRuntime.swift",
 ]
 
 allowlist = pathlib.Path(sys.argv[1])
@@ -88,7 +91,7 @@ text = allowlist.read_text(encoding="utf-8")
 anchor = "submodules/SettingsUI/Sources/GhostSettingsController.swift\n"
 if anchor not in text:
     raise SystemExit("Postbox allowlist ghost anchor not found")
-for entry in entries:
+for entry in accesses:
     if entry + "\n" not in text:
         text = text.replace(anchor, entry + "\n" + anchor, 1)
 allowlist.write_text(text, encoding="utf-8")
@@ -98,7 +101,7 @@ text = importers.read_text(encoding="utf-8")
 anchor = "submodules/SettingsUI/Sources/GhostSettingsController.swift\n"
 if anchor not in text:
     raise SystemExit("Postbox importers ghost anchor not found")
-for entry in entries:
+for entry in imports:
     if entry + "\n" not in text:
         text = text.replace(anchor, entry + "\n" + anchor, 1)
 importers.write_text(text, encoding="utf-8")

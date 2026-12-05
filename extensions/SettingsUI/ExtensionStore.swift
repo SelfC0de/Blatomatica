@@ -52,6 +52,7 @@ final class ExtensionStore {
     private let base: URL
     let directory: URL
     let trash: URL
+    let apiDirectory: URL
     let stateURL: URL
     private var state: State
 
@@ -60,9 +61,11 @@ final class ExtensionStore {
         self.base = documents.appendingPathComponent("Blatomatica", isDirectory: true)
         self.directory = self.base.appendingPathComponent("Extensions", isDirectory: true)
         self.trash = self.base.appendingPathComponent("Trash", isDirectory: true)
+        self.apiDirectory = self.base.appendingPathComponent("api", isDirectory: true)
         self.stateURL = self.base.appendingPathComponent("scripts.json")
         try? self.fileManager.createDirectory(at: self.directory, withIntermediateDirectories: true)
         try? self.fileManager.createDirectory(at: self.trash, withIntermediateDirectories: true)
+        try? self.fileManager.createDirectory(at: self.apiDirectory, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: self.stateURL), let decoded = try? JSONDecoder().decode(State.self, from: data) {
             self.state = decoded
         } else {
@@ -389,6 +392,44 @@ final class ExtensionStore {
         return try? String(contentsOf: script.entry, encoding: .utf8)
     }
 
+    /// An optional user-editable JS file loaded into every script before its own code. It can extend `tg` with new
+    /// helpers using the built-in native bridge, so adding an API does not need an app rebuild.
+    func apiGlue() -> String? {
+        let url = self.apiDirectory.appendingPathComponent("glue.js")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+            return nil
+        }
+        return String(text.prefix(256 * 1024))
+    }
+
+    /// Creates a new script skeleton and returns its id. The caller opens it in the editor; it stays off until enabled.
+    func create() -> String? {
+        let base = "script"
+        var name = "\(base).js"
+        var index = 2
+        while self.fileManager.fileExists(atPath: self.directory.appendingPathComponent(name).path) {
+            name = "\(base)-\(index).js"
+            index += 1
+        }
+        let body = """
+        // name: New script
+        // grants:
+        export default defineScript({
+          name: 'New script',
+          setup(tg) {
+            tg.log('hello from a new script');
+          },
+        });
+
+        """
+        do {
+            try body.write(to: self.directory.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        } catch {
+            return nil
+        }
+        return name
+    }
+
     func save(id: String, name: String, code: String, grants: [String]) -> String? {
         guard let script = self.script(id: id) else {
             return "The script is gone."
@@ -459,6 +500,20 @@ export default defineScript({
             if !self.fileManager.fileExists(atPath: url.path) {
                 try? code.write(to: url, atomically: true, encoding: .utf8)
             }
+        }
+        let glue = self.apiDirectory.appendingPathComponent("glue.js")
+        if !self.fileManager.fileExists(atPath: glue.path) {
+            let code = """
+            // Optional API helpers, loaded into every script before its own code.
+            // Everything here is plain JS over the built-in tg.* bridge, so new helpers need no app rebuild.
+            // Restart a script (or save it) to pick up changes.
+
+            // tg.net.getText(url) -> Promise<string>
+            tg.net = {
+              getText: async url => (await fetch(url)).text(),
+            };
+            """
+            try? code.write(to: glue, atomically: true, encoding: .utf8)
         }
     }
 }
