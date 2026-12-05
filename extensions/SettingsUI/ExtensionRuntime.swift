@@ -461,7 +461,7 @@ return __module.exports;
         }
         set("__onUnload", onUnload)
 
-        let arm: @convention(block) (Double) -> Void = { [weak instance] milliseconds in
+        let arm: @convention(block) (Double) -> Void = { [weak instance, weak self] milliseconds in
             guard let instance else { return }
             instance.armTimer?.invalidate()
             let interval = max(0.01, milliseconds / 1000.0)
