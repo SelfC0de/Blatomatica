@@ -7,3 +7,9 @@ Blatomatica iOS не вендорит исходники: workflow клонир�
 применяет только патч брендинга из `scripts/apply-branding.sh`.
 
 Telegram является товарным знаком Telegram Messenger LLP. Blatomatica — неофициальный форк.
+
+
+## Lucide
+
+The settings and tab icons in ssets/lucide are from [Lucide](https://lucide.dev) (ISC);
+the licence is in ssets/lucide/LICENSE.

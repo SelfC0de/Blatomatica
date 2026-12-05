@@ -87,6 +87,7 @@ jobs:
           chmod +x overlay/scripts/*.sh
           overlay/scripts/apply-branding.sh src "$APP_VERSION"
           overlay/scripts/verify-branding.sh src
+          bash overlay/scripts/apply-theme.sh src
           bash overlay/scripts/apply-ghost.sh src
           bash overlay/scripts/apply-sideload.sh src
           if [ -f overlay/scripts/apply-diag.sh ]; then bash overlay/scripts/apply-diag.sh src; fi
