@@ -12,6 +12,7 @@ ui="$src/submodules/TelegramUI"
 settings_ui="$src/submodules/SettingsUI/Sources"
 strings_file="$src/Telegram/Telegram-iOS/en.lproj/Localizable.strings"
 postbox_allowlist="$src/submodules/Postbox/AllowedPostboxAccess.txt"
+settings_build="$src/submodules/SettingsUI/BUILD"
 
 for f in \
   "$core/SyncCore/SyncCore_Namespaces.swift" \
@@ -28,6 +29,7 @@ for f in \
   "$ui/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift" \
   "$strings_file" \
   "$postbox_allowlist" \
+  "$settings_build" \
   "$settings_ui/ArchiveSettingsController.swift"; do
   [ -f "$f" ] || { echo "missing file: $f" >&2; exit 1; }
 done
@@ -44,6 +46,7 @@ core = src / "submodules/TelegramCore/Sources"
 ui = src / "submodules/TelegramUI"
 strings_file = src / "Telegram/Telegram-iOS/en.lproj/Localizable.strings"
 postbox_allowlist = src / "submodules/Postbox/AllowedPostboxAccess.txt"
+settings_build = src / "submodules/SettingsUI/BUILD"
 
 
 def patch(path: pathlib.Path, replacements, encoding="utf-8"):
@@ -307,6 +310,15 @@ strings_file.write_text(text + extra, encoding="utf-8")
 patch(postbox_allowlist, [
     ("submodules/SettingsUI/Sources/DeleteAccountDataController.swift\n",
      "submodules/SettingsUI/Sources/DeleteAccountDataController.swift\nsubmodules/SettingsUI/Sources/GhostSettingsController.swift\n"),
+])
+
+# 11. The SettingsUI target must see Postbox for `PeerId` (the controller abbreviates `peerId: PeerId?`).
+patch(settings_build, [
+    ("""        "//submodules/Display:Display",
+        "//submodules/TelegramCore:TelegramCore",""",
+     """        "//submodules/Display:Display",
+        "//submodules/TelegramCore:TelegramCore",
+        "//submodules/Postbox:Postbox","""),
 ])
 PY
 

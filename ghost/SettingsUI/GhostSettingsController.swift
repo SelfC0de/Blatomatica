@@ -7,6 +7,7 @@ import TelegramPresentationData
 import ItemListUI
 import PresentationDataUtils
 import AccountContext
+import Postbox
 
 private final class GhostSettingsControllerArguments {
     let peerId: PeerId?
@@ -127,7 +128,7 @@ private enum GhostSettingsControllerEntry: ItemListNodeEntry {
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .readTitle(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .readValue(text, value):
+        case let .readValue(_, text, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.update(ghostToggle(value, peerId: arguments.peerId) { $0.read = value })
             })
@@ -135,7 +136,7 @@ private enum GhostSettingsControllerEntry: ItemListNodeEntry {
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .readOnReplyTitle(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .readOnReplyValue(text, value):
+        case let .readOnReplyValue(_, text, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.update(ghostToggle(value, peerId: arguments.peerId) { $0.readOnReply = value })
             })
@@ -143,7 +144,7 @@ private enum GhostSettingsControllerEntry: ItemListNodeEntry {
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .typingTitle(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .typingValue(text, value):
+        case let .typingValue(_, text, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.update(ghostToggle(value, peerId: arguments.peerId) { $0.typing = value })
             })
@@ -151,7 +152,7 @@ private enum GhostSettingsControllerEntry: ItemListNodeEntry {
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .onlineTitle(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .onlineValue(text, value):
+        case let .onlineValue(_, text, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.update(ghostToggle(value, peerId: arguments.peerId) { $0.online = value })
             })
@@ -159,7 +160,7 @@ private enum GhostSettingsControllerEntry: ItemListNodeEntry {
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .storiesTitle(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .storiesValue(text, value):
+        case let .storiesValue(_, text, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.update(ghostToggle(value, peerId: arguments.peerId) { $0.stories = value })
             })
@@ -208,19 +209,19 @@ private func ghostSettingsControllerEntries(presentationData: PresentationData, 
     if let peerId {
         entries.append(contentsOf: [
             .readTitle(strings.GhostSettings_ReadHeader),
-            .readValue(strings.GhostSettings_Read, settings.isEnabled({ $0.read }, for: peerId)),
+            .readValue(presentationData.theme, strings.GhostSettings_Read, settings.isEnabled({ $0.read }, for: peerId)),
             .readFooter(strings.GhostSettings_ReadFooter),
             .readOnReplyTitle(strings.GhostSettings_ReadOnReplyHeader),
-            .readOnReplyValue(strings.GhostSettings_ReadOnReply, settings.isEnabled({ $0.readOnReply }, for: peerId)),
+            .readOnReplyValue(presentationData.theme, strings.GhostSettings_ReadOnReply, settings.isEnabled({ $0.readOnReply }, for: peerId)),
             .readOnReplyFooter(strings.GhostSettings_ReadOnReplyFooter),
             .typingTitle(strings.GhostSettings_TypingHeader),
-            .typingValue(strings.GhostSettings_Typing, settings.isEnabled({ $0.typing }, for: peerId)),
+            .typingValue(presentationData.theme, strings.GhostSettings_Typing, settings.isEnabled({ $0.typing }, for: peerId)),
             .typingFooter(strings.GhostSettings_TypingFooter),
             .onlineTitle(strings.GhostSettings_OnlineHeader),
-            .onlineValue(strings.GhostSettings_Online, settings.isEnabled({ $0.online }, for: peerId)),
+            .onlineValue(presentationData.theme, strings.GhostSettings_Online, settings.isEnabled({ $0.online }, for: peerId)),
             .onlineFooter(strings.GhostSettings_OnlineFooter),
             .storiesTitle(strings.GhostSettings_StoriesHeader),
-            .storiesValue(strings.GhostSettings_Stories, settings.isEnabled({ $0.stories }, for: peerId)),
+            .storiesValue(presentationData.theme, strings.GhostSettings_Stories, settings.isEnabled({ $0.stories }, for: peerId)),
             .storiesFooter(strings.GhostSettings_StoriesFooter),
             .reset(strings.GhostSettings_FollowGlobal),
             .resetFooter(strings.GhostSettings_FollowGlobalFooter)
@@ -228,19 +229,19 @@ private func ghostSettingsControllerEntries(presentationData: PresentationData, 
     } else {
         entries.append(contentsOf: [
             .readTitle(strings.GhostSettings_ReadHeader),
-            .readValue(strings.GhostSettings_Read, settings.global.read),
+            .readValue(presentationData.theme, strings.GhostSettings_Read, settings.global.read),
             .readFooter(strings.GhostSettings_ReadFooter),
             .readOnReplyTitle(strings.GhostSettings_ReadOnReplyHeader),
-            .readOnReplyValue(strings.GhostSettings_ReadOnReply, settings.global.readOnReply),
+            .readOnReplyValue(presentationData.theme, strings.GhostSettings_ReadOnReply, settings.global.readOnReply),
             .readOnReplyFooter(strings.GhostSettings_ReadOnReplyFooter),
             .typingTitle(strings.GhostSettings_TypingHeader),
-            .typingValue(strings.GhostSettings_Typing, settings.global.typing),
+            .typingValue(presentationData.theme, strings.GhostSettings_Typing, settings.global.typing),
             .typingFooter(strings.GhostSettings_TypingFooter),
             .onlineTitle(strings.GhostSettings_OnlineHeader),
-            .onlineValue(strings.GhostSettings_Online, settings.global.online),
+            .onlineValue(presentationData.theme, strings.GhostSettings_Online, settings.global.online),
             .onlineFooter(strings.GhostSettings_OnlineFooter),
             .storiesTitle(strings.GhostSettings_StoriesHeader),
-            .storiesValue(strings.GhostSettings_Stories, settings.global.stories),
+            .storiesValue(presentationData.theme, strings.GhostSettings_Stories, settings.global.stories),
             .storiesFooter(strings.GhostSettings_StoriesFooter)
         ])
     }
