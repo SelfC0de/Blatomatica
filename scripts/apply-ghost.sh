@@ -237,7 +237,7 @@ import SettingsUI"""),
                     return .single(items)
                 }
                 
-                items.append(.action(ContextMenuActionItem(text: presentationData.strings.GhostSettings_Title, icon: { theme in
+                items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.GhostSettings_Title, icon: { theme in
                     generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Muted"), color: theme.contextMenu.primaryColor)
                 }, action: { [weak self] _, f in
                     f(.dismissWithoutContent)
