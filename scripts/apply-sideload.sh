@@ -54,11 +54,14 @@ anchor = (
 if anchor not in text:
     raise SystemExit("anchor not found in %s" % intents)
 replacement = (
-    "    var appGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)\n"
-    "    if appGroupUrl == nil {\n"
+    "    var resolvedAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)\n"
+    "    if resolvedAppGroupUrl == nil {\n"
     "        let url = URL(fileURLWithPath: NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true)[0]).appendingPathComponent(\"BlatomaticaContainer\")\n"
     "        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)\n"
-    "        appGroupUrl = url\n"
+    "        resolvedAppGroupUrl = url\n"
+    "    }\n"
+    "    guard let appGroupUrl = resolvedAppGroupUrl else {\n"
+    "        return nil\n"
     "    }\n"
 )
 intents.write_text(text.replace(anchor, replacement, 1), encoding="utf-8")
