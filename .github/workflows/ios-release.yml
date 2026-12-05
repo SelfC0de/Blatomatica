@@ -134,7 +134,7 @@ jobs:
           set -euo pipefail
           test -f src/out/Telegram.ipa
           mkdir -p dist
-          cp src/out/Telegram.ipa "dist/${{ steps.meta.outputs.ipa_name }}"
+          cp src/out/Telegram.ipa "dist/Blatomatica.ipa"
           if [ -f src/out/Telegram.DSYMs.zip ]; then
             cp src/out/Telegram.DSYMs.zip "dist/Blatomatica-${APP_VERSION}-${{ steps.meta.outputs.build_number }}-DSYMs.zip"
           fi
@@ -159,4 +159,4 @@ jobs:
           set -euo pipefail
           gh release create "$TAG" dist/* \
             --title "Blatomatica iOS $TAG" \
-            --notes "Не подписанный IPA (unsigned), минимум iOS 15. Установка: Sideloadly / SideStore / AltStore со своим Apple ID. Бесплатная подпись живёт 7 дней. Сборка из upstream Telegram-iOS \`$UPSTREAM_SHA\`, только брендинг имени."
+            --notes "Не подписанный IPA (unsigned), минимум iOS 15. Установка: Sideloadly / SideStore / AltStore со своим Apple ID. Бесплатная подпись живёт 7 дней. Сборка из upstream Telegram-iOS \`$UPSTREAM_SHA\`; брендинг имени и Ghost Mode (чтение, печать, онлайн, истории)."
