@@ -272,9 +272,9 @@ public func applyBlatomaticaPalette(_ theme: PresentationTheme) -> PresentationT
             outgoingCheckColor: blatomaticaOutgoingDim,
             mediaDateAndStatusFillColor: blatomaticaColor(0x000000, alpha: 0.4),
             mediaDateAndStatusTextColor: .white,
-            mediaHighlightOverlayColor: blatomaticaColor(0x4e7dff, alpha: 0.2),
             selectionControlColors: PresentationThemeFillStrokeForeground(fillColor: blatomaticaAccent, strokeColor: .white, foregroundColor: .white),
-            deliveryFailedColors: PresentationThemeFillForeground(fillColor: blatomaticaColor(0xe5484d), foregroundColor: .white)
+            deliveryFailedColors: PresentationThemeFillForeground(fillColor: blatomaticaColor(0xe5484d), foregroundColor: .white),
+            mediaHighlightOverlayColor: blatomaticaColor(0x4e7dff, alpha: 0.2)
         ),
         serviceMessage: theme.chat.serviceMessage.withUpdated(
             unreadBarFillColor: blatomaticaSheet,
