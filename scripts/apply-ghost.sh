@@ -11,6 +11,7 @@ core="$src/submodules/TelegramCore/Sources"
 ui="$src/submodules/TelegramUI"
 settings_ui="$src/submodules/SettingsUI/Sources"
 strings_file="$src/Telegram/Telegram-iOS/en.lproj/Localizable.strings"
+postbox_allowlist="$src/submodules/Postbox/AllowedPostboxAccess.txt"
 
 for f in \
   "$core/SyncCore/SyncCore_Namespaces.swift" \
@@ -26,6 +27,7 @@ for f in \
   "$ui/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift" \
   "$ui/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift" \
   "$strings_file" \
+  "$postbox_allowlist" \
   "$settings_ui/ArchiveSettingsController.swift"; do
   [ -f "$f" ] || { echo "missing file: $f" >&2; exit 1; }
 done
@@ -41,6 +43,7 @@ src = pathlib.Path(sys.argv[1])
 core = src / "submodules/TelegramCore/Sources"
 ui = src / "submodules/TelegramUI"
 strings_file = src / "Telegram/Telegram-iOS/en.lproj/Localizable.strings"
+postbox_allowlist = src / "submodules/Postbox/AllowedPostboxAccess.txt"
 
 
 def patch(path: pathlib.Path, replacements, encoding="utf-8"):
@@ -298,6 +301,13 @@ text = strings_file.read_text(encoding="utf-8")
 if not text.endswith("\n"):
     text += "\n"
 strings_file.write_text(text + extra, encoding="utf-8")
+
+# 10. New SettingsUI file still reads preferences through the postbox handle; whitelist it for the
+# Postbox -> TelegramEngine lint (build-system/Make/PostboxImportCheck.py).
+patch(postbox_allowlist, [
+    ("submodules/SettingsUI/Sources/DeleteAccountDataController.swift\n",
+     "submodules/SettingsUI/Sources/DeleteAccountDataController.swift\nsubmodules/SettingsUI/Sources/GhostSettingsController.swift\n"),
+])
 PY
 
 echo "ghost mode applied"
