@@ -72,6 +72,29 @@ IPA без подписи. Варианты:
 - экран «Режим призрака» в Settings → Advanced (`SettingsUI`) на английских строках
   `Localizable.strings`; русские подтянет langpack.
 
+## Проверенные сборки
+
+Первая сборка с Ghost Mode: [релиз `ios-v7.4.7`](https://github.com/SelfC0de/Blatomatica/releases/tag/ios-v7.4.7),
+файл `Blatomatica.ipa`, сборка 7.4.7 / 7004017, 84 739 640 байт,
+SHA-256 `2F3EEA89D50BD9FF88380345668C0B36177EFC4428ED63F91F61193B8EF96454`,
+workflow-ран `47487457191` (зелёный).
+
+Что проверено по содержимому этого IPA:
+
+- `CFBundleIdentifier` = `com.selfc0de.blatomatica`, `CFBundleDisplayName` / `CFBundleName` = `Blatomatica`;
+- версия 7.4.7 (build 7004017), `MinimumOSVersion` = `15.0` и у приложения, и у всех 6 расширений;
+- расширения на месте и подписаны: BroadcastUpload, Intents, NotificationContent, NotificationService,
+  Share, Widget — все с bundle id `com.selfc0de.blatomatica.<имя>`;
+- иконка — белый фон с тёмным крылатым черепом (белые углы, ~21% тёмных пикселей на 120×120);
+- подпись ad-hoc: `_CodeSignature/CodeResources` у приложения и каждого расширения, профиль
+  `Blatomatica Ad Hoc Telegram` с нашим bundle id, архитектура arm64;
+- ghost-код реально в бинарниках: символы `GhostSettings.defaultSettings` / `withMode` / `isEnabled` /
+  `updateGhostSettingsInteractively` в `TelegramCoreFramework`, приватные типы `GhostSettingsController*`
+  в `TelegramUIFramework`, 20 ключей `GhostSettings.*` в `en.lproj`.
+
+Ещё не проверено на устройстве: открытие экрана Settings → Advanced → Ghost Mode и переключение
+в чате (нужен sideload на iPhone). Скриншоты добавятся после первой установки.
+
 ## Ограничения
 
 - Это не Telegram Desktop: JS-скрипты из десктопной Blatomatica (`UserDump.js`, `Time.js` и т.д.)
