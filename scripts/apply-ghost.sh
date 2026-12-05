@@ -12,6 +12,7 @@ ui="$src/submodules/TelegramUI"
 settings_ui="$src/submodules/SettingsUI/Sources"
 strings_file="$src/Telegram/Telegram-iOS/en.lproj/Localizable.strings"
 postbox_allowlist="$src/submodules/Postbox/AllowedPostboxAccess.txt"
+postbox_importers="$src/submodules/Postbox/AllowedImporters.txt"
 settings_build="$src/submodules/SettingsUI/BUILD"
 
 for f in \
@@ -29,6 +30,7 @@ for f in \
   "$ui/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift" \
   "$strings_file" \
   "$postbox_allowlist" \
+  "$postbox_importers" \
   "$settings_build" \
   "$settings_ui/ArchiveSettingsController.swift"; do
   [ -f "$f" ] || { echo "missing file: $f" >&2; exit 1; }
@@ -46,6 +48,7 @@ core = src / "submodules/TelegramCore/Sources"
 ui = src / "submodules/TelegramUI"
 strings_file = src / "Telegram/Telegram-iOS/en.lproj/Localizable.strings"
 postbox_allowlist = src / "submodules/Postbox/AllowedPostboxAccess.txt"
+postbox_importers = src / "submodules/Postbox/AllowedImporters.txt"
 settings_build = src / "submodules/SettingsUI/BUILD"
 
 
@@ -313,6 +316,12 @@ patch(postbox_allowlist, [
 ])
 
 # 11. The SettingsUI target must see Postbox for `PeerId` (the controller abbreviates `peerId: PeerId?`).
+# Both the import and the `.postbox` handle are deliberate exceptions to the Postbox -> TelegramEngine lint.
+patch(postbox_importers, [
+    ("submodules/PremiumUI/Sources/PremiumIntroScreen.swift\nsubmodules/ShareItems/Sources/ShareItems.swift\n",
+     "submodules/PremiumUI/Sources/PremiumIntroScreen.swift\nsubmodules/SettingsUI/Sources/GhostSettingsController.swift\nsubmodules/ShareItems/Sources/ShareItems.swift\n"),
+])
+
 patch(settings_build, [
     ("""        "//submodules/Display:Display",
         "//submodules/TelegramCore:TelegramCore",""",
