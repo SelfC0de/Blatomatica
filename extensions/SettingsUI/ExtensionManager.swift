@@ -31,8 +31,8 @@ public final class ExtensionManager {
     private var failures: [String: Int] = [:]
     private var stamps: [String: String] = [:]
     private var ghostDisposable: Disposable?
-    private var watcher: Timer?
-    private var updatesTimer: Timer?
+    private var watcher: Foundation.Timer?
+    private var updatesTimer: Foundation.Timer?
     private var updateTask: URLSessionDataTask?
     private var lastUpdateCheck: [String: Date] = [:]
     private var checkingUpdates = false
@@ -384,7 +384,7 @@ public final class ExtensionManager {
 
     private func startWatcher() {
         self.watcher?.invalidate()
-        let timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true, block: { [weak self] _ in
+        let timer = Foundation.Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true, block: { [weak self] _ in
             self?.scanForChanges()
         })
         RunLoop.main.add(timer, forMode: .common)
@@ -462,12 +462,12 @@ public final class ExtensionManager {
 
     private func scheduleUpdates(first: TimeInterval) {
         self.updatesTimer?.invalidate()
-        let timer = Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true, block: { [weak self] _ in
+        let timer = Foundation.Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true, block: { [weak self] _ in
             self?.checkUpdates(manual: false)
         })
         RunLoop.main.add(timer, forMode: .common)
         self.updatesTimer = timer
-        Timer.scheduledTimer(withTimeInterval: first, repeats: false, block: { [weak self] _ in
+        Foundation.Timer.scheduledTimer(withTimeInterval: first, repeats: false, block: { [weak self] _ in
             self?.checkUpdates(manual: false)
         })
     }

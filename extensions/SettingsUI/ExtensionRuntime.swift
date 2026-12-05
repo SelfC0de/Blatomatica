@@ -27,7 +27,7 @@ final class ExtensionRuntime {
         var cleanup: JSValue?
         var definition: JSValue?
         var running = true
-        var armTimer: Timer?
+        var armTimer: Foundation.Timer?
         var calling = false
         var pendingFault: String?
         var fetchIds: Set<String> = []
@@ -128,7 +128,7 @@ final class ExtensionRuntime {
             return false
         }
 
-        guard let setup = definition.objectForKeyedSubscript("setup"), setup.isFunction else {
+        guard let setup = definition.objectForKeyedSubscript("setup"), Self.isFunction(setup) else {
             self.fault(script.id, "defineScript({ ... }) has no setup(tg) function.")
             self.stop(script.id)
             return false
@@ -144,7 +144,7 @@ final class ExtensionRuntime {
             self.stop(script.id)
             return false
         }
-        if let result, result.isFunction {
+        if let result, Self.isFunction(result) {
             instance.cleanup = result
         }
         self.log(script.id, .info, "started")
@@ -182,6 +182,18 @@ final class ExtensionRuntime {
         for id in Array(self.instances.keys) {
             self.stop(id)
         }
+    }
+
+    /// JavaScriptCore has no `isFunction`, so ask the engine for the type of the value.
+    private static func isFunction(_ value: JSValue?) -> Bool {
+        guard let value, let context = value.context else {
+            return false
+        }
+        let key = "__blatomaticaCheckValue"
+        context.setObject(value, forKeyedSubscript: key as NSString)
+        let result = context.evaluateScript("typeof \(key) === 'function'")
+        context.setObject(JSValue(undefinedIn: context), forKeyedSubscript: key as NSString)
+        return result?.toBool() ?? false
     }
 
     // MARK: - Modules
@@ -239,7 +251,7 @@ return __module.exports;
             instance.currentURL = previous
             throw Self.error(exception.toString() ?? "Could not compile \(url.lastPathComponent)")
         }
-        if function?.isFunction == false {
+        if function != nil && !Self.isFunction(function) {
             function = nil
         }
         guard let function else {
@@ -444,7 +456,7 @@ return __module.exports;
         set("__optionsKeys", optionsKeys)
 
         let onUnload: @convention(block) (JSValue) -> Void = { [weak instance] function in
-            guard let instance, function.isFunction else { return }
+            guard let instance, Self.isFunction(function) else { return }
             instance.unloads.append(function)
         }
         set("__onUnload", onUnload)
@@ -453,7 +465,7 @@ return __module.exports;
             guard let instance else { return }
             instance.armTimer?.invalidate()
             let interval = max(0.01, milliseconds / 1000.0)
-            let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false, block: { [weak instance, weak self] _ in
+            let timer = Foundation.Timer.scheduledTimer(withTimeInterval: interval, repeats: false, block: { [weak instance, weak self] _ in
                 guard let instance, instance.running else { return }
                 instance.calling = true
                 _ = instance.js.evaluateScript("__fireDue(Date.now())")

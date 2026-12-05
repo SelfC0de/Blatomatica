@@ -17,7 +17,7 @@ private func L(_ english: String, _ russian: String) -> String {
     return english + "\n\n" + russian
 }
 
-private func T(_ english: String, _ russian: String) -> String {
+private func TT(_ english: String, _ russian: String) -> String {
     return english + " · " + russian
 }
 
@@ -70,7 +70,7 @@ private enum ListEntry: ItemListNodeEntry {
     case header(section: ListSection, text: String)
     case script(index: Int, title: String, text: String, enabled: Bool, broken: Bool)
     case empty(String)
-    case action(index: Int, text: String)
+    case action(index: Int, title: String)
     case footer(String)
 
     var section: ItemListSectionId {
@@ -116,9 +116,9 @@ private enum ListEntry: ItemListNodeEntry {
             })
         case let .empty(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
-        case let .action(_, text):
-            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
-                arguments.action(text)
+        case let .action(_, title):
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                arguments.action(title)
             })
         case let .footer(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
@@ -211,7 +211,7 @@ public func extensionsController(context: AccountContext) -> ViewController {
 
         var entries: [ListEntry] = [
             .intro(L("Scripts are JavaScript and run separately for each account. They live in Blatomatica/Extensions in the app's Documents, which the Files app shows under On My iPhone → Blatomatica. A script stays off until you turn it on here; saving it from Files or the editor restarts it. Names starting with _ are helpers and are skipped.", "Скрипты — это JavaScript, они выполняются отдельно для каждого аккаунта. Лежат в Blatomatica/Extensions в Documents приложения; Файлы показывают эту папку в разделе «На моём iPhone» → Blatomatica. Скрипт выключен, пока его не включат здесь; сохранение из Файлов или редактора перезапускает его. Имена, начинающиеся с _, считаются вспомогательными и пропускаются.")),
-            .header(section: .scripts, text: T("Scripts", "Скрипты"))
+            .header(section: .scripts, text: TT("Scripts", "Скрипты"))
         ]
         if scripts.isEmpty {
             entries.append(.empty(L("No scripts yet. Put a .js or .ts file, or a folder with an index.js, into the folder, or install one below.", "Скриптов пока нет. Положите файл .js или .ts либо папку с index.js в папку — или установите скрипт ниже.")))
@@ -219,29 +219,29 @@ public func extensionsController(context: AccountContext) -> ViewController {
             for (index, script) in scripts.enumerated() {
                 var text = script.description.isEmpty ? script.id : "\(script.description)\n\(script.id)"
                 if !script.version.isEmpty {
-                    text += "\n" + T("v\(script.version)", "версия \(script.version)")
+                    text += "\n" + TT("v\(script.version)", "версия \(script.version)")
                 }
                 if let broken = script.broken {
                     text += "\n" + broken
                 }
                 if manager.running(script.id) {
-                    text += "\n" + T("Running", "Работает")
+                    text += "\n" + TT("Running", "Работает")
                 } else if manager.failureCount(script.id) > 0 {
                     let count = manager.failureCount(script.id)
-                    text += "\n" + T("\(count) failure(s)", "сбоев: \(count)")
+                    text += "\n" + TT("\(count) failure(s)", "сбоев: \(count)")
                 }
                 entries.append(.script(index: index, title: script.name.isEmpty ? script.id : script.name, text: text, enabled: ExtensionStore.shared.isEnabled(script.id), broken: script.broken != nil))
             }
         }
-        entries.append(.header(section: .install, text: T("Install", "Установка")))
-        entries.append(.action(index: 0, title: T("Install from a File", "Установить из файла")))
-        entries.append(.action(index: 1, title: T("Install from a Link", "Установить по ссылке")))
-        entries.append(.action(index: 2, title: T("Check for Updates", "Проверить обновления")))
-        entries.append(.action(index: 3, title: T("Open the Scripts Folder", "Открыть папку скриптов")))
-        entries.append(.action(index: 4, title: T("New Script", "Новый скрипт")))
+        entries.append(.header(section: .install, text: TT("Install", "Установка")))
+        entries.append(.action(index: 0, title: TT("Install from a File", "Установить из файла")))
+        entries.append(.action(index: 1, title: TT("Install from a Link", "Установить по ссылке")))
+        entries.append(.action(index: 2, title: TT("Check for Updates", "Проверить обновления")))
+        entries.append(.action(index: 3, title: TT("Open the Scripts Folder", "Открыть папку скриптов")))
+        entries.append(.action(index: 4, title: TT("New Script", "Новый скрипт")))
         entries.append(.footer(L("No rebuild is needed for a new script: put it in the folder, or write it here. API helpers can be edited in Blatomatica/api/glue.js. Grants are asked before the first start and can be revoked on the script page. Logs stay in memory.", "Для нового скрипта не нужна пересборка: положите файл в папку или напишите его здесь. Хелперы API редактируются в Blatomatica/api/glue.js. Разрешения спрашиваются перед первым запуском и отзываются на странице скрипта. Журнал хранится в памяти.")))
 
-        let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(T("Extensions", "Расширения")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: nil)
+        let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(TT("Extensions", "Расширения")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: nil)
         let list = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
         return (state, (list, arguments))
     })
@@ -258,7 +258,7 @@ public func extensionsController(context: AccountContext) -> ViewController {
     }
     arguments.newScript = {
         guard let id = manager.create() else {
-            self_alert(context, T("Could not create the file.", "Не удалось создать файл."))
+            self_alert(context, TT("Could not create the file.", "Не удалось создать файл."))
             return
         }
         controller.push(extensionEditorController(context: context, id: id, onChange: bump))
@@ -271,8 +271,8 @@ public func extensionsController(context: AccountContext) -> ViewController {
 private func self_showConsent(context: AccountContext, script: ExtensionScript, done: @escaping () -> Void) {
     let new = script.grants.filter { !ExtensionStore.shared.granted(script.id).contains($0) }
     let lines = new.map { "• \($0): " + grantDescription($0).replacingOccurrences(of: "\n\n", with: " / ") }.joined(separator: "\n\n")
-    let alert = UIAlertController(title: T("Allow?", "Разрешить?"), message: L("\(script.name) asks for:\n\n\(lines)", "\(script.name) запрашивает:\n\n\(lines)"), preferredStyle: .alert)
-    alert.addAction(UIAlertAction(title: T("Allow", "Разрешить"), style: .default, handler: { _ in
+    let alert = UIAlertController(title: TT("Allow?", "Разрешить?"), message: L("\(script.name) asks for:\n\n\(lines)", "\(script.name) запрашивает:\n\n\(lines)"), preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: TT("Allow", "Разрешить"), style: .default, handler: { _ in
         var grants = ExtensionStore.shared.granted(script.id)
         for grant in script.grants where !grants.contains(grant) {
             grants.append(grant)
@@ -281,7 +281,7 @@ private func self_showConsent(context: AccountContext, script: ExtensionScript, 
         _ = ExtensionManager.shared.enable(script.id)
         done()
     }))
-    alert.addAction(UIAlertAction(title: T("Cancel", "Отмена"), style: .cancel, handler: { _ in
+    alert.addAction(UIAlertAction(title: TT("Cancel", "Отмена"), style: .cancel, handler: { _ in
         done()
     }))
     context.sharedContext.applicationBindings.presentNativeController(alert)
@@ -325,18 +325,18 @@ private final class FilePickerDelegate: NSObject, UIDocumentPickerDelegate {
 }
 
 private func self_link(context: AccountContext, done: @escaping (String?) -> Void) {
-    let alert = UIAlertController(title: T("Install from a Link", "Установка по ссылке"), message: L("A direct link to a .js or .ts file. It goes into the scripts folder, stays off until you turn it on, and is checked for new versions.", "Прямая ссылка на файл .js или .ts. Он попадёт в папку скриптов, будет выключен до включения и будет проверяться на новые версии."), preferredStyle: .alert)
+    let alert = UIAlertController(title: TT("Install from a Link", "Установка по ссылке"), message: L("A direct link to a .js or .ts file. It goes into the scripts folder, stays off until you turn it on, and is checked for new versions.", "Прямая ссылка на файл .js или .ts. Он попадёт в папку скриптов, будет выключен до включения и будет проверяться на новые версии."), preferredStyle: .alert)
     alert.addTextField { field in
         field.placeholder = "https://example.com/script.js"
         field.keyboardType = .URL
         field.autocapitalizationType = .none
         field.autocorrectionType = .no
     }
-    alert.addAction(UIAlertAction(title: T("Install", "Установить"), style: .default, handler: { _ in
+    alert.addAction(UIAlertAction(title: TT("Install", "Установить"), style: .default, handler: { _ in
         let link = alert.textFields?.first?.text ?? ""
         ExtensionManager.shared.install(link: link, completion: done)
     }))
-    alert.addAction(UIAlertAction(title: T("Cancel", "Отмена"), style: .cancel, handler: { _ in
+    alert.addAction(UIAlertAction(title: TT("Cancel", "Отмена"), style: .cancel, handler: { _ in
         done(nil)
     }))
     context.sharedContext.applicationBindings.presentNativeController(alert)
@@ -399,7 +399,7 @@ private enum DetailEntry: ItemListNodeEntry {
         let arguments = arguments as! DetailArguments
         switch self {
         case let .title(title, text):
-            return ItemListInfoItem(presentationData: presentationData, systemStyle: .glass, title: title, text: .plain(text), style: .blocks, hasDecorations: false, closeAction: nil)
+            return ItemListInfoItem(presentationData: presentationData, systemStyle: .glass, title: title, text: .plain(text), style: .blocks, sectionId: self.section, closeAction: nil)
         case let .status(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .action(_, _, title, destructive):
@@ -439,7 +439,8 @@ private func extensionDetailController(context: AccountContext, id: String, onCh
         revision.set(counter)
     }
 
-    let controller = ItemListController(context: context, state: combineLatest(queue: .mainQueue(),
+    var controller: ItemListController!
+    controller = ItemListController(context: context, state: combineLatest(queue: .mainQueue(),
         context.sharedContext.presentationData,
         revision.get()
     )
@@ -457,11 +458,11 @@ private func extensionDetailController(context: AccountContext, id: String, onCh
         var entries: [DetailEntry] = [
             .title(script.name.isEmpty ? script.id : script.name, L(script.description.isEmpty ? script.id : script.description, script.description.isEmpty ? script.id : script.description)),
             .status(statusText(script)),
-            .action(section: .actions, index: 0, title: enabled ? T("Disable", "Выключить") : T("Enable", "Включить"), destructive: false),
-            .action(section: .actions, index: 1, title: T("Reload", "Перезапустить"), destructive: false),
-            .action(section: .actions, index: 2, title: T("Edit", "Изменить"), destructive: false),
-            .action(section: .actions, index: 3, title: T("Log", "Журнал"), destructive: false),
-            .header(.permissions, T("Permissions", "Разрешения"))
+            .action(section: .actions, index: 0, title: enabled ? TT("Disable", "Выключить") : TT("Enable", "Включить"), destructive: false),
+            .action(section: .actions, index: 1, title: TT("Reload", "Перезапустить"), destructive: false),
+            .action(section: .actions, index: 2, title: TT("Edit", "Изменить"), destructive: false),
+            .action(section: .actions, index: 3, title: TT("Log", "Журнал"), destructive: false),
+            .header(.permissions, TT("Permissions", "Разрешения"))
         ]
         if script.grants.isEmpty {
             entries.append(.footer(.permissions, index: 0, text: L("It asks for nothing.", "Скрипт ничего не запрашивает.")))
@@ -472,19 +473,19 @@ private func extensionDetailController(context: AccountContext, id: String, onCh
             entries.append(.footer(.permissions, index: 90, text: L("Tap a permission to revoke it. Revoking takes effect on the next start.", "Нажмите на разрешение, чтобы отозвать. Отзыв действует со следующего запуска.")))
         }
         var nextAction = 4
-        entries.append(.header(.source, T("Source", "Источник")))
+        entries.append(.header(.source, TT("Source", "Источник")))
         if let source = manager.updateSource(for: script.id) {
             entries.append(.footer(.source, index: 0, text: source))
-            entries.append(.action(section: .source, index: nextAction, title: T("Check for Updates", "Проверить обновления"), destructive: false))
+            entries.append(.action(section: .source, index: nextAction, title: TT("Check for Updates", "Проверить обновления"), destructive: false))
             nextAction += 1
         } else {
             entries.append(.footer(.source, index: 0, text: L("Installed by hand, no update source.", "Установлен вручную, источник обновлений не задан.")))
         }
-        entries.append(.header(.data, T("Data", "Данные")))
+        entries.append(.header(.data, TT("Data", "Данные")))
         entries.append(.footer(.data, index: 0, text: L("Its own keys live in the app's preferences, its files in Blatomatica/Script Data/\(script.id).", "Ключи скрипта лежат в настройках приложения, файлы — в Blatomatica/Script Data/\(script.id).")))
-        entries.append(.action(section: .data, index: nextAction, title: T("Clear Storage", "Очистить хранилище"), destructive: false))
+        entries.append(.action(section: .data, index: nextAction, title: TT("Clear Storage", "Очистить хранилище"), destructive: false))
         nextAction += 1
-        entries.append(.action(section: .data, index: nextAction, title: T("Delete", "Удалить"), destructive: true))
+        entries.append(.action(section: .data, index: nextAction, title: TT("Delete", "Удалить"), destructive: true))
         entries.append(.footer(.data, index: 9_000, text: script.entry.path))
 
         arguments.action = { title in
@@ -517,7 +518,7 @@ private func extensionDetailController(context: AccountContext, id: String, onCh
                     UserDefaults.standard.removeObject(forKey: key)
                 }
                 ExtensionStore.shared.deleteArea(id: script.id)
-                self_alert(context, T("Storage cleared.", "Хранилище очищено."))
+                self_alert(context, TT("Storage cleared.", "Хранилище очищено."))
                 bump()
             } else if title.contains("Delete") || title.contains("Удалить") {
                 arguments.confirmDelete(controller, context, script.id, onChange)
@@ -537,8 +538,8 @@ private func extensionDetailController(context: AccountContext, id: String, onCh
         controller.push(extensionLogController(context: context, id: id))
     }
     arguments.confirmDelete = { controller, context, id, onChange in
-        let alert = UIAlertController(title: nil, message: T("Remove \(id)? It moves to Blatomatica/Trash.", "Удалить \(id)? Файл переедет в Blatomatica/Trash."), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: T("Remove", "Удалить"), style: .destructive, handler: { _ in
+        let alert = UIAlertController(title: nil, message: TT("Remove \(id)? It moves to Blatomatica/Trash.", "Удалить \(id)? Файл переедет в Blatomatica/Trash."), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: TT("Remove", "Удалить"), style: .destructive, handler: { _ in
             if let error = ExtensionManager.shared.remove(id, deleteData: false) {
                 self_alert(context, error)
                 return
@@ -546,11 +547,11 @@ private func extensionDetailController(context: AccountContext, id: String, onCh
             let area = ExtensionStore.shared.area(id: id)
             let hasData = (try? FileManager.default.contentsOfDirectory(atPath: area.path).isEmpty) == false
             if hasData {
-                let dataAlert = UIAlertController(title: nil, message: T("Also delete its data folder?", "Удалить также папку данных?"), preferredStyle: .alert)
-                dataAlert.addAction(UIAlertAction(title: T("Delete Data", "Удалить данные"), style: .destructive, handler: { _ in
+                let dataAlert = UIAlertController(title: nil, message: TT("Also delete its data folder?", "Удалить также папку данных?"), preferredStyle: .alert)
+                dataAlert.addAction(UIAlertAction(title: TT("Delete Data", "Удалить данные"), style: .destructive, handler: { _ in
                     ExtensionStore.shared.deleteArea(id: id)
                 }))
-                dataAlert.addAction(UIAlertAction(title: T("Keep", "Оставить"), style: .cancel))
+                dataAlert.addAction(UIAlertAction(title: TT("Keep", "Оставить"), style: .cancel))
                 context.sharedContext.applicationBindings.presentNativeController(dataAlert)
             }
             onChange()
@@ -558,7 +559,7 @@ private func extensionDetailController(context: AccountContext, id: String, onCh
                 let _ = navigation.popViewController(animated: true)
             }
         }))
-        alert.addAction(UIAlertAction(title: T("Cancel", "Отмена"), style: .cancel))
+        alert.addAction(UIAlertAction(title: TT("Cancel", "Отмена"), style: .cancel))
         context.sharedContext.applicationBindings.presentNativeController(alert)
     }
 
@@ -617,11 +618,11 @@ private enum EditorEntry: ItemListNodeEntry {
         let arguments = arguments as! EditorArguments
         switch self {
         case let .name(value, placeholder):
-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: T("Name", "Имя")), text: value, placeholder: placeholder, type: .regular(capitalization: true, autocorrection: false), sectionId: self.section, textUpdated: { value in
+            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: TT("Name", "Имя")), text: value, placeholder: placeholder, type: .regular(capitalization: true, autocorrection: false), sectionId: self.section, textUpdated: { value in
                 arguments.name = value
             }, action: {})
         case let .grants(value, placeholder):
-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: T("Grants", "Разрешения")), text: value, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in
+            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: TT("Grants", "Разрешения")), text: value, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in
                 arguments.grants = value
             }, action: {})
         case let .code(value, placeholder):
@@ -659,14 +660,14 @@ private func extensionEditorController(context: AccountContext, id: String, onCh
     |> map { presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
         var presentationData = presentationData
         presentationData = presentationData.withUpdated(theme: presentationData.theme.withModalBlocksBackground())
-        let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(T("Edit Script", "Изменить скрипт")), leftNavigationButton: nil, rightNavigationButton: ItemListNavigationButton(content: .text(presentationData.strings.Common_Done), style: .bold, enabled: true, action: {
+        let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(TT("Edit Script", "Изменить скрипт")), leftNavigationButton: nil, rightNavigationButton: ItemListNavigationButton(content: .text(presentationData.strings.Common_Done), style: .bold, enabled: true, action: {
             arguments.save()
         }), backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let entries: [EditorEntry] = [
             .name(name, "My script"),
             .grants(grants, "ghost, network"),
             .code(code, "export default defineScript({\n  name: 'My script',\n  setup(tg) {}\n});"),
-            .save(T("Save", "Сохранить")),
+            .save(TT("Save", "Сохранить")),
             .footer(L("Saving restarts the script if it is on. Grants are separated by commas.", "Сохранение перезапускает скрипт, если он включён. Разрешения разделяются запятыми."))
         ]
         return (state, (ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false), arguments))
@@ -712,8 +713,8 @@ private func extensionLogController(context: AccountContext, id: String) -> View
         if lines.isEmpty {
             entries.append(.empty(L("The log is empty.", "Журнал пуст.")))
         }
-        entries.append(.action(index: 0, title: T("Copy", "Скопировать")))
-        entries.append(.action(index: 1, title: T("Clear", "Очистить")))
+        entries.append(.action(index: 0, title: TT("Copy", "Скопировать")))
+        entries.append(.action(index: 1, title: TT("Clear", "Очистить")))
         arguments.action = { title in
             if title.contains("Copy") || title.contains("Скопировать") {
                 UIPasteboard.general.string = ExtensionManager.shared.allText(id)
@@ -723,7 +724,7 @@ private func extensionLogController(context: AccountContext, id: String) -> View
                 revision.set(counter)
             }
         }
-        let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(T("Log", "Журнал")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(TT("Log", "Журнал")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         return (state, (ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true), arguments))
     })
     controller.navigationPresentation = .modal
