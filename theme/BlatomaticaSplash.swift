@@ -16,10 +16,30 @@ final class BlatomaticaSplashView: UIView {
 
     private var finished = false
 
+    private static var overlayWindow: UIWindow?
+
     static func present(in window: UIWindow) {
-        let view = BlatomaticaSplashView(frame: window.bounds)
+        // A separate high-level window: the root controller installs its own view after this call, and a
+        // plain subview of `window` ends up *under* it.
+        let overlay: UIWindow
+        if let scene = window.windowScene {
+            overlay = UIWindow(windowScene: scene)
+        } else {
+            overlay = UIWindow(frame: window.bounds)
+        }
+        overlay.frame = window.bounds
+        overlay.windowLevel = .alert + 1.0
+        overlay.backgroundColor = .clear
+        let host = UIViewController()
+        host.view.backgroundColor = .clear
+        overlay.rootViewController = host
+        overlay.isHidden = false
+
+        let view = BlatomaticaSplashView(frame: overlay.bounds)
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        window.addSubview(view)
+        host.view.addSubview(view)
+
+        self.overlayWindow = overlay
         view.start()
     }
 
@@ -169,6 +189,8 @@ final class BlatomaticaSplashView: UIView {
             self.transform = CGAffineTransform(scaleX: 1.04, y: 1.04)
         } completion: { _ in
             self.removeFromSuperview()
+            BlatomaticaSplashView.overlayWindow?.isHidden = true
+            BlatomaticaSplashView.overlayWindow = nil
         }
     }
 }
