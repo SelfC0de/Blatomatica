@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import CoreImage
 import AppBundle
 
 /// The launch animation: the winged-skull mark over the fork's name, shown for a few seconds while the
@@ -73,7 +74,8 @@ final class BlatomaticaSplashView: UIView {
     }
 
     private func blurFilter(radius: CGFloat) -> NSObject {
-        let filter = NSObject()
+        // A bare NSObject has no `inputRadius` property, so KVC on it throws at launch.
+        let filter = CIFilter(name: "CIGaussianBlur") ?? CIFilter()
         filter.setValue(radius, forKey: "inputRadius")
         return filter
     }
