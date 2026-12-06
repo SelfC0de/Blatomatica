@@ -16,8 +16,9 @@ info_plist="$src/Telegram/Telegram-iOS/Info.plist"
 info_bazel_plist="$src/Telegram/Telegram-iOS/InfoBazel.plist"
 telegram_build="$src/Telegram/BUILD"
 tabbar_node="$src/submodules/TabBarUI/Sources/TabBarNode.swift"
+tabbar_component="$src/submodules/TelegramUI/Components/TabBarComponent/Sources/TabBarComponent.swift"
 
-for f in "$settings_build" "$root_controller" "$postbox_allowlist" "$postbox_importers" "$info_plist" "$info_bazel_plist" "$telegram_build"; do
+for f in "$settings_build" "$root_controller" "$postbox_allowlist" "$postbox_importers" "$info_plist" "$info_bazel_plist" "$telegram_build" "$tabbar_component"; do
   [ -f "$f" ] || { echo "missing file: $f" >&2; exit 1; }
 done
 for f in ExtensionStore.swift ExtensionRuntime.swift ExtensionManager.swift ExtensionsController.swift; do
@@ -227,6 +228,39 @@ anchor = "let font = horizontal ? Font.regular(13.0) : Font.medium(10.0)"
 if anchor not in text:
     raise SystemExit("TabBarNode label font anchor not found")
 text = text.replace(anchor, "let font = horizontal ? Font.regular(13.0) : Font.medium(9.0)", 1)
+path.write_text(text, encoding="utf-8")
+PY
+
+# The live bar is the glass `TabBarComponent`, not `TabBarNode`: it also needs the 9 pt label, and the
+# titles must stay short even if a presentation update puts a screen title back into `tabBarItem.title`
+# (otherwise the seven slots collide and the icons drift apart on the next resume).
+python3 - "$tabbar_component" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+
+anchor = 'title = tabBarItem.title ?? " "\n'
+if anchor not in text:
+    raise SystemExit("TabBarComponent title anchor not found")
+replacement = '''title = tabBarItem.title.flatMap { raw -> String in
+                    // "Extensions · Расширения" keeps the first half, "Ghost Mode" becomes "Ghost".
+                    if let separator = raw.range(of: " · ") {
+                        return String(raw[..<separator.lowerBound])
+                    }
+                    if raw.hasPrefix("Ghost ") {
+                        return "Ghost"
+                    }
+                    return raw.count > 12 ? String(raw.prefix(11)) : raw
+                } ?? " "
+'''
+text = text.replace(anchor, replacement, 1)
+
+font_anchor = "let titleFont = component.isSelected ? Font.semibold(10.0) : Font.medium(10.0)"
+if font_anchor not in text:
+    raise SystemExit("TabBarComponent label font anchor not found")
+text = text.replace(font_anchor, "let titleFont = component.isSelected ? Font.semibold(9.0) : Font.medium(9.0)", 1)
 path.write_text(text, encoding="utf-8")
 PY
 

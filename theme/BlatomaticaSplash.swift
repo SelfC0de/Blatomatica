@@ -17,16 +17,26 @@ final class BlatomaticaSplashView: UIView {
     private var finished = false
 
     private static var overlayWindow: UIWindow?
+    private static var presentAttempts = 0
 
     static func present(in window: UIWindow) {
         // A separate high-level window: the root controller installs its own view after this call, and a
         // plain subview of `window` ends up *under* it.
-        let overlay: UIWindow
-        if let scene = window.windowScene {
-            overlay = UIWindow(windowScene: scene)
-        } else {
-            overlay = UIWindow(frame: window.bounds)
+        //
+        // The main window is built in `didFinishLaunching`, before any scene exists, and a window made
+        // without a scene never displays. Wait for the scene instead of building a dead window.
+        guard let scene = window.windowScene ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            presentAttempts += 1
+            if presentAttempts < 120 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    present(in: window)
+                }
+            }
+            return
         }
+        presentAttempts = 0
+
+        let overlay = UIWindow(windowScene: scene)
         overlay.frame = window.bounds
         overlay.windowLevel = .alert + 1.0
         overlay.backgroundColor = .clear
@@ -160,11 +170,11 @@ final class BlatomaticaSplashView: UIView {
             self.logo.transform = CGAffineTransform(scaleX: 1.04, y: 1.04)
         }
 
-        UIView.animate(withDuration: 3.0, delay: 0.6, options: [.curveEaseInOut]) {
+        UIView.animate(withDuration: 4.6, delay: 0.6, options: [.curveEaseInOut]) {
             self.progressFill.frame.size.width = 120.0
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.6) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.4) {
             self.dismiss()
         }
     }

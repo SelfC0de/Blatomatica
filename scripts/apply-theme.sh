@@ -135,12 +135,15 @@ import sys
 path = pathlib.Path(sys.argv[1])
 text = path.read_text(encoding="utf-8")
 
-anchor = "        self.window = window\n        self.nativeWindow = window\n"
+anchor = "        self.window?.makeKeyAndVisible()\n"
 if anchor not in text:
-    raise SystemExit("AppDelegate window creation anchor not found")
+    raise SystemExit("AppDelegate attach makeKeyAndVisible anchor not found")
 patch = anchor + """
-        // Blatomatica: the mark over the name for the first few seconds of the launch.
-        BlatomaticaSplashView.present(in: window)
+        // Blatomatica: the mark over the name for the first few seconds of the launch. It goes after
+        // the scene attach, since a window made before then has no scene and never shows.
+        if let window = self.window {
+            BlatomaticaSplashView.present(in: window)
+        }
 """
 text = text.replace(anchor, patch, 1)
 path.write_text(text, encoding="utf-8")
