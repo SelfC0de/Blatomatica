@@ -14,8 +14,9 @@ postbox_allowlist="$src/submodules/Postbox/AllowedPostboxAccess.txt"
 postbox_importers="$src/submodules/Postbox/AllowedImporters.txt"
 info_plist="$src/Telegram/Telegram-iOS/Info.plist"
 info_bazel_plist="$src/Telegram/Telegram-iOS/InfoBazel.plist"
+telegram_build="$src/Telegram/BUILD"
 
-for f in "$settings_build" "$root_controller" "$postbox_allowlist" "$postbox_importers" "$info_plist" "$info_bazel_plist"; do
+for f in "$settings_build" "$root_controller" "$postbox_allowlist" "$postbox_importers" "$info_plist" "$info_bazel_plist" "$telegram_build"; do
   [ -f "$f" ] || { echo "missing file: $f" >&2; exit 1; }
 done
 for f in ExtensionStore.swift ExtensionRuntime.swift ExtensionManager.swift ExtensionsController.swift; do
@@ -124,6 +125,20 @@ for name in sys.argv[1:]:
     if "<key>LSSupportsOpeningDocumentsInPlace</key>" not in text:
         text = text.replace(tail, "\t<key>LSSupportsOpeningDocumentsInPlace</key>\n\t<true/>\n" + tail, 1)
     path.write_text(text, encoding="utf-8")
+PY
+
+# The app bundle's Info.plist is this inline plist_fragment, not Telegram-iOS/Info*.plist.
+python3 - "$telegram_build" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+anchor = "    <key>UIFileSharingEnabled</key>\n    <false/>\n"
+if anchor not in text:
+    raise SystemExit("Telegram/BUILD UIFileSharingEnabled anchor not found")
+text = text.replace(anchor, "    <key>LSSupportsOpeningDocumentsInPlace</key>\n    <true/>\n" + anchor.replace("<false/>", "<true/>"), 1)
+path.write_text(text, encoding="utf-8")
 PY
 
 python3 - "$root_controller" <<'PY'
