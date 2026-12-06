@@ -45,6 +45,8 @@ private func grantDescription(_ grant: String) -> String {
         return L("Reads and writes shared options.", "Читает и пишет общие параметры.")
     case "app":
         return L("Interface details such as the title.", "Детали интерфейса, например заголовок.")
+    case "ui":
+        return L("Draws its own views above the app.", "Рисует свои элементы поверх приложения.")
     default:
         return L("Used by desktop-only APIs; accepted on iOS.", "Нужно для API десктопа; на iOS принимается.")
     }
@@ -52,7 +54,7 @@ private func grantDescription(_ grant: String) -> String {
 
 private func grantedByRuntime(_ grant: String) -> Bool {
     switch grant {
-    case "network", "fs", "ghost", "options", "app":
+    case "network", "fs", "ghost", "options", "app", "ui":
         return true
     default:
         return false
@@ -246,7 +248,7 @@ public func extensionsController(context: AccountContext) -> ViewController {
         entries.append(.action(index: 2, title: TT("Check for Updates", "Проверить обновления")))
         entries.append(.action(index: 3, title: TT("Open the Scripts Folder", "Открыть папку скриптов")))
         entries.append(.action(index: 4, title: TT("New Script", "Новый скрипт")))
-        entries.append(.footer(L("No rebuild is needed for a new script: put it in the folder, or write it here. API helpers can be edited in Blatomatica/api/glue.js. Grants are asked before the first start and can be revoked on the script page. Logs stay in memory.", "Для нового скрипта не нужна пересборка: положите файл в папку или напишите его здесь. Хелперы API редактируются в Blatomatica/api/glue.js. Разрешения спрашиваются перед первым запуском и отзываются на странице скрипта. Журнал хранится в памяти.")))
+        entries.append(.footer(L("No rebuild is needed for a new script: put it in the folder, or write it here. API helpers can be edited in Blatomatica/api/glue.js. Grants are asked before the first start and can be revoked on the script page. Logs stay in memory. tg.ui draws its own views above the app; the Clock sample shows how.", "Для нового скрипта не нужна пересборка: положите файл в папку или напишите его здесь. Хелперы API редактируются в Blatomatica/api/glue.js. Разрешения спрашиваются перед первым запуском и отзываются на странице скрипта. Журнал хранится в памяти. tg.ui рисует элементы поверх приложения; пример — скрипт Clock.")))
 
         let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(TT("Extensions", "Расширения")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: nil)
         let list = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)

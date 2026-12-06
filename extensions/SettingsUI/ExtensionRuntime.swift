@@ -174,6 +174,7 @@ final class ExtensionRuntime {
         instance.cleanup = nil
         instance.unloads.removeAll()
         instance.modules.removeAll()
+        ExtensionUIHost.shared.destroy(script: id)
         self.log(id, .info, "stopped")
         self.changed()
     }
@@ -454,6 +455,29 @@ return __module.exports;
                 .sorted()
         }
         set("__optionsKeys", optionsKeys)
+
+        let uiCreate: @convention(block) (JSValue) -> Double = { [weak instance] options in
+            guard let instance, instance.running else { return 0 }
+            return Double(ExtensionUIHost.shared.create(script: id, js: instance.js, options: options))
+        }
+        set("__uiCreate", uiCreate)
+        let uiUpdate: @convention(block) (Double, JSValue) -> Void = { [weak instance] raw, options in
+            guard instance != nil else { return }
+            ExtensionUIHost.shared.update(script: id, handle: Int(raw), options: options)
+        }
+        set("__uiUpdate", uiUpdate)
+        let uiRemove: @convention(block) (Double) -> Void = { raw in
+            ExtensionUIHost.shared.remove(script: id, handle: Int(raw))
+        }
+        set("__uiRemove", uiRemove)
+        let uiClear: @convention(block) () -> Void = {
+            ExtensionUIHost.shared.clear(script: id)
+        }
+        set("__uiClear", uiClear)
+        let uiSize: @convention(block) () -> String = {
+            ExtensionUIHost.shared.screen(script: id)
+        }
+        set("__uiSize", uiSize)
 
         let onUnload: @convention(block) (JSValue) -> Void = { [weak instance] function in
             guard let instance, Self.isFunction(function) else { return }
@@ -774,10 +798,19 @@ const tg = {
         get version() { return 'Blatomatica iOS'; },
     },
     ui: {
+        screen: () => { __need('ui'); return JSON.parse(__uiSize()); },
+        create: options => { __need('ui'); return __uiCreate(options || {}); },
+        update: (handle, patch) => { __need('ui'); __uiUpdate(handle, patch || {}); },
+        remove: handle => { __need('ui'); __uiRemove(handle); },
+        clear: () => { __need('ui'); __uiClear(); },
+        view: options => { __need('ui'); return __uiCreate({ ...options, type: 'view' }); },
+        stack: options => { __need('ui'); return __uiCreate({ ...options, type: 'stack' }); },
+        label: options => { __need('ui'); return __uiCreate({ ...options, type: 'label' }); },
+        button: options => { __need('ui'); return __uiCreate({ ...options, type: 'button' }); },
+        image: options => { __need('ui'); return __uiCreate({ ...options, type: 'image' }); },
         header: text => ({ kind: 'header', text }),
         check: options => ({ kind: 'check', ...options }),
         input: options => ({ kind: 'input', ...options }),
-        button: options => ({ kind: 'button', ...options }),
         settingsPage: options => ({ ...options, invalidate() {} }),
     },
     registerSettings: page => { globalThis.__settingsPage = page; },

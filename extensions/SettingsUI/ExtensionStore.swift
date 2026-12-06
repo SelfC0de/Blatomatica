@@ -479,17 +479,27 @@ export default defineScript({
 """),
             ("clock.js", """
 // name: Clock
-// A timer keeps running while the script is on; the cleanup clears it.
+// Draws a small draggable clock above the app; the cleanup removes it.
 export default defineScript({
   name: 'Clock',
-  description: 'Logs the time every ten seconds.',
-  version: '1.0.0',
+  description: 'Shows the time in a floating panel. Drag it anywhere.',
+  version: '1.1.0',
+  grants: ['ui'],
   setup(tg) {
-    tg.log('clock started');
-    const timer = setInterval(() => tg.log(new Date().toTimeString().slice(0, 8)), 10000);
+    const tick = () => new Date().toTimeString().slice(0, 8);
+    const panel = tg.ui.create({
+      anchor: 'top-left', x: 12, y: 96, width: 104, height: 48,
+      background: '#00000099', cornerRadius: 12, draggable: true,
+    });
+    const label = tg.ui.create({
+      type: 'label', parent: panel, x: 8, y: 8, width: 88, height: 32,
+      text: tick(), fontSize: 24, weight: 'bold', monospaced: true,
+      color: '#ffffff', align: 'center',
+    });
+    const timer = setInterval(() => tg.ui.update(label, { text: tick() }), 1000);
     return () => {
       clearInterval(timer);
-      tg.log('clock stopped');
+      tg.ui.clear();
     };
   },
 });

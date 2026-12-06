@@ -21,7 +21,7 @@ tabbar_component="$src/submodules/TelegramUI/Components/TabBarComponent/Sources/
 for f in "$settings_build" "$root_controller" "$postbox_allowlist" "$postbox_importers" "$info_plist" "$info_bazel_plist" "$telegram_build" "$tabbar_component"; do
   [ -f "$f" ] || { echo "missing file: $f" >&2; exit 1; }
 done
-for f in ExtensionStore.swift ExtensionRuntime.swift ExtensionManager.swift ExtensionsController.swift; do
+for f in ExtensionStore.swift ExtensionRuntime.swift ExtensionManager.swift ExtensionsController.swift ExtensionUI.swift; do
   [ -f "$overlay/extensions/SettingsUI/$f" ] || { echo "missing extensions/SettingsUI/$f" >&2; exit 1; }
 done
 
@@ -29,6 +29,7 @@ cp "$overlay/extensions/SettingsUI/ExtensionStore.swift" "$settings_ui/Extension
 cp "$overlay/extensions/SettingsUI/ExtensionRuntime.swift" "$settings_ui/ExtensionRuntime.swift"
 cp "$overlay/extensions/SettingsUI/ExtensionManager.swift" "$settings_ui/ExtensionManager.swift"
 cp "$overlay/extensions/SettingsUI/ExtensionsController.swift" "$settings_ui/ExtensionsController.swift"
+cp "$overlay/extensions/SettingsUI/ExtensionUI.swift" "$settings_ui/ExtensionUI.swift"
 
 for icon in IconGhost IconExtensions; do
   [ -f "$overlay/assets/lucide/$icon.pdf" ] || { echo "missing assets/lucide/$icon.pdf" >&2; exit 1; }
