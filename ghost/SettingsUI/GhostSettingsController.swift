@@ -8,6 +8,7 @@ import ItemListUI
 import PresentationDataUtils
 import AccountContext
 import Postbox
+import AppBundle
 
 private final class GhostSettingsControllerArguments {
     let peerId: PeerId?
@@ -254,6 +255,13 @@ public func ghostSettingsController(context: AccountContext, peerId: PeerId? = n
         GhostSettingsState.shared.update?(settings)
     })
 
+    // The bar label is short: the screen title stays "Ghost Mode", seven tabs no longer fit long labels.
+    let tabBarItem: Signal<ItemListControllerTabBarItem, NoError>? = isTab ? Signal<ItemListControllerTabBarItem, NoError> { subscriber in
+        let image = UIImage(bundleImageName: "Chat List/Tabs/IconGhost")
+        subscriber.putNext(ItemListControllerTabBarItem(title: "Ghost", image: image, selectedImage: image))
+        return EmptyDisposable
+    } : nil
+
     let controller = ItemListController(context: context, state: combineLatest(queue: .mainQueue(),
         context.sharedContext.presentationData,
         ghostSettings(postbox: context.account.postbox)
@@ -267,7 +275,7 @@ public func ghostSettingsController(context: AccountContext, peerId: PeerId? = n
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: ghostSettingsControllerEntries(presentationData: presentationData, settings: settings, peerId: peerId), style: .blocks, animateChanges: true)
 
         return (controllerState, (listState, arguments))
-    })
+    }, tabBarItem: tabBarItem)
     controller.navigationPresentation = isTab ? .master : .modal
 
     GhostSettingsState.shared.update = { [weak context] settings in

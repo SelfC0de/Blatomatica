@@ -1,4 +1,4 @@
-%PDF-1.4
+%PDF-1.3
 %“Œ‹ž ReportLab Generated PDF document (opensource)
 1 0 obj
 <<
@@ -12,7 +12,7 @@ endobj
 endobj
 3 0 obj
 <<
-/Contents 7 0 R /MediaBox [ 0 0 18 18 ] /Parent 6 0 R /Resources <<
+/Contents 7 0 R /MediaBox [ 0 0 30 30 ] /Parent 6 0 R /Resources <<
 /Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
 >> /Rotate 0 /Trans <<
 
@@ -27,8 +27,8 @@ endobj
 endobj
 5 0 obj
 <<
-/Author (anonymous) /CreationDate (D:20261205182842+03'00') /Creator (anonymous) /Keywords () /ModDate (D:20261205182842+03'00') /Producer (ReportLab PDF Library - \(opensource\)) 
-  /Subject (unspecified) /Title () /Trapped /False
+/Author (anonymous) /CreationDate (D:20261206143033+03'00') /Creator (anonymous) /Keywords () /ModDate (D:20261206143033+03'00') /Producer (ReportLab PDF Library - \(opensource\)) 
+  /Subject (unspecified) /Title (untitled) /Trapped /False
 >>
 endobj
 6 0 obj
@@ -38,10 +38,10 @@ endobj
 endobj
 7 0 obj
 <<
-/Filter [ /ASCII85Decode /FlateDecode ] /Length 384
+/Filter [ /ASCII85Decode /FlateDecode ] /Length 322
 >>
 stream
-Gat$qb=]]<&A6=je.4N6pH3L3<"L]TDW3+>+M/$I`S\.NZ:S$hZ4';hVRie)"bB2?J(au`,HgJ<U);c2aX<%.\/jDQaWI;d4aFbSs-pt0^JFUpb21n;md%bBCn\3"M<fQ`kg\cZ\4!>:SZd*S($83Dh#D#Be+=gU+e+MpUd,*1M_\\lA+=[IXk;qr%$Dad>jstO=P+eB&@"j:#rRm&JXefGE)/S43/LtKR@3>U8`Y[k[i>e;RidBZaBiUUV6,_L\Ku1.WTL/6]EFiPQ.2E@I&i.h6<gJ]JlLn:WDKZ6AMl-rMfS?"0q6kM@E^%sOugYMLoAs1)#BgKk@E8U^a`6HFjkrT+g\l;AYeF6`K:Y-]lHP<@`<K?`L.aV+#&8-CB~>endstream
+GaqK)92<G[%,C"[F+TKnIa/]8O:Wr+%4VBFI4X#iII+T_'fEB>B4h&bP'rjD^B"!ImN)ZA[WesoK'`^P>@<\AKs"gu"Mo"!T'cObBdR2ZDSaXhp]_Zm0((2!G<JP:beo]/.MuK,?q3#"+NH[/2VLSpZl"9ORrO*?e#d":h<Ha/O1';W/t!/DhFcGFc[pJurS@BROG/s&RGQ7fZs,\Uoh,4RI>H,C7-8m63/4kN<#&7F8;b)\BIk^/-=WYeI?JFfp9$Rb]A^c&-OQ?gc;NqBSZ.Mnrl[,Kj81el26um0:*&J!HaZ]6o0urhf0oB9W`!2f~>endstream
 endobj
 xref
 0 8
@@ -51,12 +51,12 @@ xref
 0000000199 00000 n 
 0000000390 00000 n 
 0000000458 00000 n 
-0000000711 00000 n 
-0000000770 00000 n 
+0000000719 00000 n 
+0000000778 00000 n 
 trailer
 <<
 /ID 
-[<5d7022705cb97af2e04ad61a75241f0a><5d7022705cb97af2e04ad61a75241f0a>]
+[<7e83513591866a8dd1b9ff0d462641bb><7e83513591866a8dd1b9ff0d462641bb>]
 % ReportLab generated PDF document -- digest (opensource)
 
 /Info 5 0 R
@@ -64,5 +64,5 @@ trailer
 /Size 8
 >>
 startxref
-1244
+1190
 %%EOF

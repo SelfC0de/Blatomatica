@@ -1,4 +1,4 @@
-%PDF-1.4
+%PDF-1.3
 %“Œ‹ž ReportLab Generated PDF document (opensource)
 1 0 obj
 <<
@@ -12,7 +12,7 @@ endobj
 endobj
 3 0 obj
 <<
-/Contents 7 0 R /MediaBox [ 0 0 18 18 ] /Parent 6 0 R /Resources <<
+/Contents 7 0 R /MediaBox [ 0 0 30 30 ] /Parent 6 0 R /Resources <<
 /Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
 >> /Rotate 0 /Trans <<
 
@@ -27,8 +27,8 @@ endobj
 endobj
 5 0 obj
 <<
-/Author (anonymous) /CreationDate (D:20261205182843+03'00') /Creator (anonymous) /Keywords () /ModDate (D:20261205182843+03'00') /Producer (ReportLab PDF Library - \(opensource\)) 
-  /Subject (unspecified) /Title () /Trapped /False
+/Author (anonymous) /CreationDate (D:20261206143037+03'00') /Creator (anonymous) /Keywords () /ModDate (D:20261206143037+03'00') /Producer (ReportLab PDF Library - \(opensource\)) 
+  /Subject (unspecified) /Title (untitled) /Trapped /False
 >>
 endobj
 6 0 obj
@@ -38,10 +38,10 @@ endobj
 endobj
 7 0 obj
 <<
-/Filter [ /ASCII85Decode /FlateDecode ] /Length 300
+/Filter [ /ASCII85Decode /FlateDecode ] /Length 177
 >>
 stream
-GarVIb>,r/&A7I5bR`3J(Ya)98:ZB'J9%]:8d/4[6ja`ZT<XroU8g-A5!1ngCPA[#4o5h9lL=;;:das\%5+<#a)`W7kWbm<)LT9)rlaA^s&o%#erIr0caTul^9ZG/Fh]tq\QBePcRH31D+ce$7@IHZ7Lm&06`EGV3[SNlH&T]I$oN0Q(W.K<8#JPh/W>&Ik_gQ..'EnD^;;Z4qGQf"A<IJWrL":[0FDfV85i9?M6Rp2a[.BfQOl211K;,)W"mS>p@Vss'5_G8&hiJF(fJul\?Inn(/DM*/RjW(rW'TK?k<~>endstream
+Gaq3^5mfq5$q0hM`LNTE@]OW%W$&7M2^kUq^C)u,hkY^`P'N7S9SdAC6e_`[.i*J`ML#G)8>mp&W\A,cNrD_A7.D&PB_@HH50o#;]Pd9C=%J\u)USd-(fOanGrD[G`jLBFfhk)hjKt_,jhF\UV&9oW>V+_iMoG!iG:(AW]1kOSb(_DM~>endstream
 endobj
 xref
 0 8
@@ -51,12 +51,12 @@ xref
 0000000199 00000 n 
 0000000390 00000 n 
 0000000458 00000 n 
-0000000711 00000 n 
-0000000770 00000 n 
+0000000719 00000 n 
+0000000778 00000 n 
 trailer
 <<
 /ID 
-[<730a8fbcbda977cd11dfb167c296621c><730a8fbcbda977cd11dfb167c296621c>]
+[<01deee87483faf9bde6684949baadcaf><01deee87483faf9bde6684949baadcaf>]
 % ReportLab generated PDF document -- digest (opensource)
 
 /Info 5 0 R
@@ -64,5 +64,5 @@ trailer
 /Size 8
 >>
 startxref
-1160
+1045
 %%EOF

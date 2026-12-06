@@ -152,6 +152,13 @@ public func extensionsController(context: AccountContext) -> ViewController {
         revision.set(counter)
     }
 
+    // The bar label is short: the screen title keeps the bilingual pair, seven tabs do not fit long labels.
+    let tabBarItem: Signal<ItemListControllerTabBarItem, NoError> = Signal<ItemListControllerTabBarItem, NoError> { subscriber in
+        let image = UIImage(bundleImageName: "Chat List/Tabs/IconExtensions")
+        subscriber.putNext(ItemListControllerTabBarItem(title: "Extensions", image: image, selectedImage: image))
+        return EmptyDisposable
+    }
+
     let controller = ItemListController(context: context, state: combineLatest(queue: .mainQueue(),
         context.sharedContext.presentationData,
         revision.get()
@@ -244,7 +251,7 @@ public func extensionsController(context: AccountContext) -> ViewController {
         let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(TT("Extensions", "Расширения")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: nil)
         let list = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
         return (state, (list, arguments))
-    })
+    }, tabBarItem: tabBarItem)
     controller.navigationPresentation = .master
     controller.tabBarItem.title = "Extensions"
     controller.tabBarItem.image = UIImage(bundleImageName: "Chat List/Tabs/IconExtensions")
