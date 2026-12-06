@@ -72,7 +72,7 @@ final class BlatomaticaSplashView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func blurFilter(radius: CGFloat) -> NSObject? {
+    private func blurFilter(radius: CGFloat) -> NSObject {
         let filter = NSObject()
         filter.setValue(radius, forKey: "inputRadius")
         return filter

@@ -167,7 +167,7 @@ creation_patch = """        controllers.append(accountSettingsController)
         ghostController.tabBarItem.selectedImage = UIImage(bundleImageName: "Chat List/Tabs/IconGhost")
         controllers.append(ghostController)
 
-        let extensionsTab = extensionsController(context: self.context)
+        let extensionsTab = SettingsUI.extensionsController(context: self.context)
         controllers.append(extensionsTab)
                 
         let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
