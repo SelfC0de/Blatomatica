@@ -153,6 +153,17 @@ import sys
 path = pathlib.Path(sys.argv[1])
 text = path.read_text(encoding="utf-8")
 
+# This target does not see the TelegramUI module, so the header gradient is local to it.
+helper_anchor = "import LensTransition\n"
+if helper_anchor not in text:
+    raise SystemExit("ProfileScreenComponent import anchor not found")
+text = text.replace(helper_anchor, helper_anchor + """
+/// Blatomatica: the fork's violet-to-page Settings header, whatever colour the profile has.
+private func blatomaticaHeaderColors() -> ProfileBackdropColors {
+    return ProfileBackdropColors(center: ProfileRGB(rgb24: 0x6d3bd4), edge: ProfileRGB(rgb24: 0x0d0e12), text: nil)
+}
+""", 1)
+
 anchor = "            let pageLook = profilePageLook(look, extent: View.colorExtent)\n"
 if anchor not in text:
     raise SystemExit("ProfileScreenComponent pageLook anchor not found")

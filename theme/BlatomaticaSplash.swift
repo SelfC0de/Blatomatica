@@ -1,12 +1,6 @@
 import Foundation
 import UIKit
 import AppBundle
-import ProfileModel
-
-/// The violet-to-page gradient behind the settings header (the fork's own look, not a profile colour).
-public func blatomaticaHeaderColors() -> ProfileBackdropColors {
-    return ProfileBackdropColors(center: ProfileRGB(rgb24: 0x6d3bd4), edge: ProfileRGB(rgb24: 0x0d0e12), text: nil)
-}
 
 /// The launch animation: the winged-skull mark over the fork's name, shown for a few seconds while the
 /// app builds its root controller. It sits in its own window-level view and removes itself.
