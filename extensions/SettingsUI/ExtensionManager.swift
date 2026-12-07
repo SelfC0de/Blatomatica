@@ -69,6 +69,23 @@ public final class ExtensionManager {
         self.runtime.changed = { [weak self] in
             self?.notify()
         }
+        ExtensionUIHost.shared.palette = { [weak context] in
+            guard let theme = context?.sharedContext.currentPresentationData.with({ $0 }).theme else {
+                return UIPalette.fallback
+            }
+            let text = theme.itemPrimaryTextColor
+            let background = theme.blocksBackgroundColor
+            return UIPalette(
+                background: background,
+                card: ExtensionUIHost.blend(background, with: text, amount: 0.08),
+                elevated: ExtensionUIHost.blend(background, with: text, amount: 0.14),
+                text: text,
+                secondary: theme.itemSecondaryTextColor,
+                accent: theme.itemAccentColor,
+                separator: theme.itemBlocksSeparatorColor,
+                danger: theme.itemDestructiveColor
+            )
+        }
         self.ghostDisposable = (ghostSettings(postbox: context.account.postbox)
         |> deliverOnMainQueue).start(next: { [weak self] settings in
             self?.ghost = settings

@@ -479,28 +479,56 @@ export default defineScript({
 """),
             ("clock.js", """
 // name: Clock
-// Draws a small draggable clock above the app; the cleanup removes it.
+// A draggable clock panel: the smallest useful `tg.ui` example.
 export default defineScript({
   name: 'Clock',
-  description: 'Shows the time in a floating panel. Drag it anywhere.',
-  version: '1.1.1',
+  description: 'Shows the time in a floating panel. Drag the header to move it.',
+  version: '2.0.0',
   grants: ['ui'],
   setup(tg) {
-    const tick = () => new Date().toTimeString().slice(0, 8);
-    const panel = tg.ui.create({
-      anchor: 'top-left', x: 12, y: 96, width: 128, height: 48,
-      background: '#00000099', cornerRadius: 12, draggable: true,
-    });
-    const label = tg.ui.create({
-      type: 'label', parent: panel, x: 8, y: 8, width: 112, height: 32,
-      text: tick(), fontSize: 22, weight: 'bold', monospaced: true,
-      color: '#ffffff', align: 'center', fitWidth: true,
-    });
-    const timer = setInterval(() => tg.ui.update(label, { text: tick() }), 1000);
+    const time = () => new Date().toTimeString().slice(0, 8);
+    const panel = tg.ui.panel({ zone: 'top-left', title: 'Clock', draggable: true, width: 150 });
+    const label = tg.ui.title(time(), { font: 'mono', fontSize: 32, align: 'center' });
+    tg.ui.add(panel, label);
+    const timer = setInterval(() => tg.ui.set(label, { text: time() }), 1000);
     return () => {
       clearInterval(timer);
       tg.ui.clear();
     };
+  },
+});
+"""),
+            ("Demo Panel.js", """
+// name: Demo Panel
+// Every widget the UI API can draw, wired to a log so the events are visible.
+export default defineScript({
+  name: 'Demo Panel',
+  description: 'A tour of the widget set: tabs, sliders, toggles, fields, chips.',
+  version: '1.0.0',
+  grants: ['ui'],
+  setup(tg) {
+    const panel = tg.ui.panel({ title: 'Demo', zone: 'bottom' });
+
+    // Anything with `onChange` gets the current value.
+    const sound = tg.ui.toggle('Sound', { value: true, onChange: v => tg.log('sound', v) });
+    const level = tg.ui.slider('Level', { min: 0, max: 100, value: 40, onChange: v => tg.log('level', Math.round(v)) });
+    const agree = tg.ui.checkbox('Remember choice', { onChange: v => tg.log('remember', v) });
+    const name = tg.ui.field('', { placeholder: 'Your name', onSubmit: v => tg.log('name', v) });
+    const mode = tg.ui.segmented(['Light', 'Dark', 'Auto'], { onChange: i => tg.log('mode', i) });
+
+    const paragraph = tg.ui.text('A long paragraph wraps on its own and never pushes the panel past the screen edge.', { color: 'secondary' });
+    const badges = tg.ui.row({ children: [tg.ui.badge('new'), tg.ui.chip('chip', { onChange: () => tg.log('chip') }), tg.ui.spacer()] });
+    const action = tg.ui.button('Primary action', { onTap: () => tg.log('action') });
+
+    // Widgets are made first, then dropped into tab pages through `children`.
+    const tabs = tg.ui.tabs([
+      { title: 'Controls', children: [sound, level, agree] },
+      { title: 'Input', children: [name, mode] },
+      { title: 'More', children: [paragraph, badges, tg.ui.progress(0.4), tg.ui.divider(), tg.ui.image('sf:sparkles', { height: 42 }), action] },
+    ]);
+
+    tg.ui.add(panel, tabs, tg.ui.caption('Tabs keep long panels short.'));
+    return () => tg.ui.clear();
   },
 });
 """),
@@ -548,17 +576,29 @@ export default defineScript({
             // Everything here is plain JS over the built-in tg.* bridge, so new helpers need no app rebuild.
             // Restart a script (or save it) to pick up changes.
             //
-            // tg.ui draws over the app and also drives the app's own views (grant "ui"):
-            //   tg.ui.screen()                     -> { width, height, top, bottom }
-            //   tg.ui.create({ type, parent, ... }) -> handle   (type: view/stack/label/button/image)
-            //   tg.ui.update(handle, patch) / tg.ui.remove(handle) / tg.ui.clear()
-            //   tg.ui.find({ class, id, text, max }) -> [handle]     walk live UIKit views
-            //   tg.ui.findOne(query) / tg.ui.waitFor(query, ms) -> Promise<[handle]>
-            //   tg.ui.describe(handle) / tg.ui.frame(handle) / tg.ui.measure(handle)
-            //   tg.ui.hide(handle, true) / tg.ui.show(handle) / tg.ui.alpha(handle, 0.5)
-            //   tg.ui.text(handle, "new") / tg.ui.background(handle, "#ff0000")
-            //   tg.ui.tap(handle) / tg.ui.setFrame(handle, { x, y, width, height }) / tg.ui.attach()
+            // tg.ui draws over the app (grant "ui"). Panels size themselves to their content, respect the safe
+            // area and only take touches inside themselves.
+            //
+            // Panels:      tg.ui.panel({ title, zone, draggable })   zone: top / top-left / top-right / bottom /
+            //              left / right / center / fill / free. Shortcuts: tg.ui.top / bottom / center / left /
+            //              right / floating.
+            // Containers:  tg.ui.card / column / row / scroll / tabs([{ title, children }])
+            // Text:        tg.ui.text / label / title / caption / badge / chip
+            // Controls:    tg.ui.button / icon / toggle / checkbox / slider / field / segmented([...])
+            // Layout:      tg.ui.image('sf:star', opts) / divider / spacer / progress(0.4)
+            //
+            // Creation returns a handle. Patch it with tg.ui.set(handle, { ... }), attach events with
+            // tg.ui.on(handle, 'tap'|'change'|'input'|'submit', fn) or inline `onTap`/`onChange` options,
+            // read/write values with tg.ui.value / setValue (or tg.ui.bind(handle, 'storage.key')).
+            // Colours accept #rrggbb, #rrggbbaa or tokens: text, secondary, accent, background, card,
+            // separator, danger. tg.ui.palette() returns the live theme.
+            //
+            // Live app views: tg.ui.find({ class, id, text, max }) / findOne / waitFor; describe / frame /
+            // measure; hide / show / alpha; textOf / background; tap / setFrame. tg.ui.clear() removes
+            // everything the script created.
             // tg.chatList.setStoriesHidden(true|false) collapses the stories strip for real.
+            //
+            // Full reference: docs/extension-ui.md in the repository.
 
             // tg.net.getText(url) -> Promise<string>
             tg.net = {

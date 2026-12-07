@@ -456,16 +456,36 @@ return __module.exports;
         }
         set("__optionsKeys", optionsKeys)
 
-        let uiCreate: @convention(block) (JSValue) -> Double = { [weak instance] options in
+        let uiCreate: @convention(block) (String, JSValue) -> Double = { [weak instance] kind, props in
             guard let instance, instance.running else { return 0 }
-            return Double(ExtensionUIHost.shared.create(script: id, js: instance.js, options: options))
+            return Double(ExtensionUIHost.shared.create(script: id, js: instance.js, kind: kind, props: props))
         }
         set("__uiCreate", uiCreate)
-        let uiUpdate: @convention(block) (Double, JSValue) -> Void = { [weak instance] raw, options in
+        let uiSet: @convention(block) (Double, JSValue) -> Void = { [weak instance] raw, props in
             guard instance != nil else { return }
-            ExtensionUIHost.shared.update(script: id, handle: Int(raw), options: options)
+            ExtensionUIHost.shared.set(script: id, handle: Int(raw), props: props)
         }
-        set("__uiUpdate", uiUpdate)
+        set("__uiSet", uiSet)
+        let uiValue: @convention(block) (Double) -> JSValue = { raw in
+            return ExtensionUIHost.shared.value(script: id, handle: Int(raw)) ?? (JSValue(undefinedIn: nil) ?? JSValue(undefinedIn: nil)!)
+        }
+        set("__uiValue", uiValue)
+        let uiSetValue: @convention(block) (Double, JSValue) -> Void = { raw, value in
+            ExtensionUIHost.shared.setValue(script: id, handle: Int(raw), value: value)
+        }
+        set("__uiSetValue", uiSetValue)
+        let uiOn: @convention(block) (Double, String, JSValue?) -> Void = { raw, event, function in
+            ExtensionUIHost.shared.callback(script: id, handle: Int(raw), event: event, function: function)
+        }
+        set("__uiOn", uiOn)
+        let uiAnimate: @convention(block) (Double, JSValue, Double) -> Void = { raw, props, duration in
+            ExtensionUIHost.shared.animate(script: id, handle: Int(raw), props: props, duration: duration)
+        }
+        set("__uiAnimate", uiAnimate)
+        let uiPalette: @convention(block) () -> String = {
+            return ExtensionUIHost.shared.paletteJSON()
+        }
+        set("__uiPalette", uiPalette)
         let uiRemove: @convention(block) (Double) -> Void = { raw in
             ExtensionUIHost.shared.remove(script: id, handle: Int(raw))
         }
@@ -529,6 +549,10 @@ return __module.exports;
             ExtensionUIHost.shared.reparent(script: id, handle: Int(raw), into: Int(target))
         }
         set("__uiSuperview", uiSuperview)
+        let uiReparent: @convention(block) (Double, Double) -> Void = { raw, target in
+            ExtensionUIHost.shared.reparent(script: id, handle: Int(raw), into: Int(target))
+        }
+        set("__uiReparent", uiReparent)
         let uiAttach: @convention(block) () -> Void = {
             ExtensionUIHost.shared.attach()
         }
@@ -865,50 +889,144 @@ const tg = {
         window: { setTitle: () => {}, getTitle: () => '' },
         get version() { return 'Blatomatica iOS'; },
     },
-    ui: {
-        screen: () => { __need('ui'); return JSON.parse(__uiSize()); },
-        create: options => { __need('ui'); return __uiCreate(options || {}); },
-        update: (handle, patch) => { __need('ui'); __uiUpdate(handle, patch || {}); },
-        remove: handle => { __need('ui'); __uiRemove(handle); },
-        clear: () => { __need('ui'); __uiClear(); },
-        view: options => { __need('ui'); return __uiCreate({ ...options, type: 'view' }); },
-        stack: options => { __need('ui'); return __uiCreate({ ...options, type: 'stack' }); },
-        label: options => { __need('ui'); return __uiCreate({ ...options, type: 'label' }); },
-        button: options => { __need('ui'); return __uiCreate({ ...options, type: 'button' }); },
-        image: options => { __need('ui'); return __uiCreate({ ...options, type: 'image' }); },
-
-        // App views. `find` walks the live UIKit tree by class / accessibility id / text.
-        find: query => { __need('ui'); return __uiFind(query || {}); },
-        findOne: query => { __need('ui'); const list = __uiFind(query || {}); return list.length ? list[0] : 0; },
-        waitFor: (query, timeout) => new Promise((resolve, reject) => {
+    ui: (() => {
+        const props = (a, b) => {
+            if (typeof a === 'string') return { ...(b || {}), text: a };
+            if (a && typeof a === 'object') return { ...a, ...(b || {}) };
+            return { ...(b || {}) };
+        };
+        const make = (kind, a, b) => {
             __need('ui');
-            const started = Date.now();
-            const limit = timeout === undefined ? 10000 : timeout;
-            const poll = () => {
-                const list = __uiFind(query || {});
-                if (list.length) return resolve(list);
-                if (Date.now() - started >= limit) return resolve([]);
-                setTimeout(poll, 250);
-            };
-            poll();
-        }),
-        describe: handle => { __need('ui'); return __uiDescribe(handle); },
-        frame: handle => { __need('ui'); return JSON.parse(__uiFrame(handle)); },
-        measure: handle => { __need('ui'); return JSON.parse(__uiMeasure(handle)); },
-        hide: (handle, hidden = true) => { __need('ui'); __uiHide(handle, hidden !== false); },
-        show: handle => { __need('ui'); __uiHide(handle, false); },
-        alpha: (handle, value) => { __need('ui'); __uiAlpha(handle, Number(value)); },
-        text: (handle, value) => { __need('ui'); __uiText(handle, String(value)); },
-        background: (handle, value) => { __need('ui'); __uiBackground(handle, value === undefined || value === null ? null : String(value)); },
-        tap: handle => { __need('ui'); __uiTap(handle); },
-        setFrame: (handle, rect) => { __need('ui'); __uiSetFrame(handle, rect || {}); },
-        attach: () => { __need('ui'); __uiAttach(); },
+            const options = props(a, b);
+            if (kind === 'toggle' || kind === 'slider' || kind === 'checkbox') {
+                if (typeof a === 'string' && options.label === undefined) options.label = a;
+                if (options.text !== undefined && options.label === undefined) { options.label = options.text; delete options.text; }
+            }
+            if (kind === 'panel' && options.title === undefined && options.text !== undefined) {
+                options.title = options.text;
+                delete options.text;
+            }
+            return __uiCreate(kind, options);
+        };
+        const dock = zone => (a, b) => {
+            const base = (a && typeof a === 'object') ? a : (b || {});
+            const title = typeof a === 'string' ? a : undefined;
+            return make('panel', { zone, draggable: zone === 'free', ...(title ? { title } : {}), ...base });
+        };
 
-        header: text => ({ kind: 'header', text }),
-        check: options => ({ kind: 'check', ...options }),
-        input: options => ({ kind: 'input', ...options }),
-        settingsPage: options => ({ ...options, invalidate() {} }),
-    },
+        const ui = {
+            // Screen, theme and low level access.
+            screen: () => { __need('ui'); return JSON.parse(__uiSize()); },
+            palette: () => { __need('ui'); return JSON.parse(__uiPalette()); },
+            node: (kind, a, b) => make(kind, a, b),
+            create: options => make((options && options.type) || 'view', options),
+
+            // Containers.
+            panel: (a, b) => make('panel', a, b),
+            top: dock('top'),
+            bottom: dock('bottom'),
+            center: dock('center'),
+            left: dock('left'),
+            right: dock('right'),
+            floating: dock('free'),
+            card: (a, b) => make('card', a, b),
+            column: (a, b) => make('column', a, b),
+            row: (a, b) => make('row', a, b),
+            stack: (a, b) => make((a && a.axis === 'row') ? 'row' : 'column', a, b),
+            view: (a, b) => make('view', a, b),
+            scroll: (a, b) => make('scroll', a, b),
+            tabs: (items, options) => make('tabs', { ...(options || {}), items: items || [] }),
+
+            // Text.
+            text: (a, b) => make('label', a, b),
+            label: (a, b) => make('label', a, b),
+            title: (a, b) => make('title', a, b),
+            caption: (a, b) => make('caption', a, b),
+            badge: (a, b) => make('badge', a, b),
+            chip: (a, b) => make('chip', a, b),
+
+            // Controls.
+            button: (a, b) => make('button', a, b),
+            icon: (a, b) => (a && typeof a === 'object') ? make('icon', a) : make('icon', { ...(b || {}), symbol: a }),
+            toggle: (a, b) => make('toggle', a, b),
+            checkbox: (a, b) => make('checkbox', a, b),
+            slider: (a, b) => make('slider', a, b),
+            field: (a, b) => make('field', a, b),
+            segmented: (items, options) => make('segmented', { ...(options || {}), items: items || [] }),
+
+            // Media and layout.
+            image: (a, b) => (a && typeof a === 'object') ? make('image', a) : make('image', { ...(b || {}), src: a }),
+            divider: options => make('divider', options),
+            spacer: options => make('spacer', options),
+            progress: (value, options) => make('progress', { ...(options || {}), progress: value }),
+
+            // Editing after creation.
+            set: (handle, patch) => { __need('ui'); __uiSet(handle, patch || {}); },
+            update: (handle, patch) => { __need('ui'); __uiSet(handle, patch || {}); },
+            remove: handle => { __need('ui'); __uiRemove(handle); },
+            clear: () => { __need('ui'); __uiClear(); },
+            add: (parent, ...children) => {
+                __need('ui');
+                for (const child of children.flat()) __uiReparent(child, parent);
+                return parent;
+            },
+            on: (handle, event, fn) => { __need('ui'); __uiOn(handle, String(event), fn); return { dispose: () => __uiOn(handle, String(event), null) }; },
+            value: handle => { __need('ui'); return __uiValue(handle); },
+            setValue: (handle, value) => { __need('ui'); __uiSetValue(handle, value); },
+            get: handle => {
+                __need('ui');
+                const frame = JSON.parse(__uiFrame(handle));
+                const parts = String(__uiDescribe(handle) || '').split('|');
+                return { frame, type: parts[0], text: parts[2], hidden: parts[3] === 'hidden=true', alpha: Number(String(parts[4] || '').replace('alpha=', '')), value: __uiValue(handle) };
+            },
+
+            // Visibility, geometry, animation.
+            hide: (handle, hidden = true) => { __need('ui'); __uiHide(handle, hidden !== false); },
+            show: handle => { __need('ui'); __uiHide(handle, false); },
+            alpha: (handle, value) => { __need('ui'); __uiAlpha(handle, Number(value)); },
+            textOf: (handle, value) => { __need('ui'); __uiText(handle, String(value)); },
+            text: (a, b) => (typeof a === 'number' && (typeof b === 'string' || typeof b === 'number')) ? ui.textOf(a, b) : make('label', a, b),
+            background: (handle, value) => { __need('ui'); __uiBackground(handle, value === undefined || value === null ? null : String(value)); },
+            tap: handle => { __need('ui'); __uiTap(handle); },
+            setFrame: (handle, rect) => { __need('ui'); __uiSetFrame(handle, rect || {}); },
+            frame: handle => { __need('ui'); return JSON.parse(__uiFrame(handle)); },
+            measure: handle => { __need('ui'); return JSON.parse(__uiMeasure(handle)); },
+            describe: handle => { __need('ui'); return __uiDescribe(handle); },
+            animate: (handle, options, ms) => { __need('ui'); __uiAnimate(handle, options || {}, Number(ms === undefined ? 250 : ms) / 1000); },
+            attach: () => { __need('ui'); __uiAttach(); },
+
+            // Live app views.
+            find: query => { __need('ui'); return __uiFind(query || {}); },
+            findOne: query => { __need('ui'); const list = __uiFind(query || {}); return list.length ? list[0] : 0; },
+            waitFor: (query, timeout) => new Promise(resolve => {
+                __need('ui');
+                const started = Date.now();
+                const limit = timeout === undefined ? 10000 : timeout;
+                const poll = () => {
+                    const list = __uiFind(query || {});
+                    if (list.length) return resolve(list);
+                    if (Date.now() - started >= limit) return resolve([]);
+                    setTimeout(poll, 250);
+                };
+                poll();
+            }),
+
+            // Stored binding: value and storage stay in sync in both directions.
+            bind: (handle, key) => {
+                __need('ui');
+                const stored = tg.storage.get(key);
+                if (stored !== undefined) __uiSetValue(handle, stored);
+                __uiOn(handle, 'change', value => tg.storage.set(key, value));
+                return { dispose: () => __uiOn(handle, 'change', null) };
+            },
+
+            header: text => ({ kind: 'header', text }),
+            check: options => ({ kind: 'check', ...options }),
+            input: options => ({ kind: 'input', ...options }),
+            settingsPage: options => ({ ...options, invalidate() {} }),
+        };
+        return ui;
+    })(),
     registerSettings: page => { globalThis.__settingsPage = page; },
     onUnload: fn => { __onUnload(fn); return { dispose() {} }; },
     interceptRpc: () => ({ dispose() {} }),
