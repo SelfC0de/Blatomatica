@@ -547,6 +547,18 @@ export default defineScript({
             // Optional API helpers, loaded into every script before its own code.
             // Everything here is plain JS over the built-in tg.* bridge, so new helpers need no app rebuild.
             // Restart a script (or save it) to pick up changes.
+            //
+            // tg.ui draws over the app and also drives the app's own views (grant "ui"):
+            //   tg.ui.screen()                     -> { width, height, top, bottom }
+            //   tg.ui.create({ type, parent, ... }) -> handle   (type: view/stack/label/button/image)
+            //   tg.ui.update(handle, patch) / tg.ui.remove(handle) / tg.ui.clear()
+            //   tg.ui.find({ class, id, text, max }) -> [handle]     walk live UIKit views
+            //   tg.ui.findOne(query) / tg.ui.waitFor(query, ms) -> Promise<[handle]>
+            //   tg.ui.describe(handle) / tg.ui.frame(handle) / tg.ui.measure(handle)
+            //   tg.ui.hide(handle, true) / tg.ui.show(handle) / tg.ui.alpha(handle, 0.5)
+            //   tg.ui.text(handle, "new") / tg.ui.background(handle, "#ff0000")
+            //   tg.ui.tap(handle) / tg.ui.setFrame(handle, { x, y, width, height }) / tg.ui.attach()
+            // tg.chatList.setStoriesHidden(true|false) collapses the stories strip for real.
 
             // tg.net.getText(url) -> Promise<string>
             tg.net = {
