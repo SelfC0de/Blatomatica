@@ -510,7 +510,7 @@ export default defineScript({
 export default defineScript({
   name: 'Hide History',
   description: 'Hides the stories strip above the chat list.',
-  version: '3.0.0',
+  version: '3.0.1',
   grants: ['ui'],
   setup(tg) {
     let stopped = false;
