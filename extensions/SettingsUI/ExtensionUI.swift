@@ -314,6 +314,10 @@ final class ExtensionUIHost: NSObject {
             if options.hasProperty("lines") {
                 label.numberOfLines = Int(Self.number(options, "lines").rounded())
             }
+            if options.hasProperty("fitWidth") {
+                label.adjustsFontSizeToFitWidth = Self.boolean(options, "fitWidth")
+                label.minimumScaleFactor = 0.5
+            }
         }
         if let button = view as? UIButton {
             if let title = Self.string(options, "title") ?? Self.string(options, "text") {
