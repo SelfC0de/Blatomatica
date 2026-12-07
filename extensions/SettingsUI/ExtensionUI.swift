@@ -1621,11 +1621,9 @@ final class ExtensionUIHost: NSObject {
             let size = CGSize(width: max(node.minWidth, width), height: height)
 
             var origin: CGPoint
-            let baseY: CGFloat
             switch node.zone {
             case "top":
-                baseY = insets.top + margin
-                origin = CGPoint(x: max(margin, (bounds.width - size.width) * node.anchor.x), y: baseY)
+                origin = CGPoint(x: max(margin, (bounds.width - size.width) * node.anchor.x), y: insets.top + margin)
             case "top-left":
                 origin = CGPoint(x: insets.left + margin, y: insets.top + margin)
             case "top-right":
@@ -1641,8 +1639,7 @@ final class ExtensionUIHost: NSObject {
             case "free":
                 origin = CGPoint(x: node.offset.x, y: node.offset.y)
             default:
-                baseY = bounds.height - insets.bottom - margin - size.height
-                origin = CGPoint(x: (bounds.width - size.width) * 0.5, y: baseY)
+                origin = CGPoint(x: (bounds.width - size.width) * 0.5, y: bounds.height - insets.bottom - margin - size.height)
             }
             origin.x += node.dragOffset.x
             origin.y += node.dragOffset.y

@@ -913,11 +913,14 @@ const tg = {
             const title = typeof a === 'string' ? a : undefined;
             return make('panel', { zone, draggable: zone === 'free', ...(title ? { title } : {}), ...base });
         };
+        const json = (text, fallback) => {
+            try { return JSON.parse(text); } catch (error) { return fallback; }
+        };
 
         const ui = {
             // Screen, theme and low level access.
-            screen: () => { __need('ui'); return JSON.parse(__uiSize()); },
-            palette: () => { __need('ui'); return JSON.parse(__uiPalette()); },
+            screen: () => { __need('ui'); return json(__uiSize(), { width: 0, height: 0, top: 0, bottom: 0 }); },
+            palette: () => { __need('ui'); return json(__uiPalette(), {}); },
             node: (kind, a, b) => make(kind, a, b),
             create: options => make((options && options.type) || 'view', options),
 
@@ -938,7 +941,6 @@ const tg = {
             tabs: (items, options) => make('tabs', { ...(options || {}), items: items || [] }),
 
             // Text.
-            text: (a, b) => make('label', a, b),
             label: (a, b) => make('label', a, b),
             title: (a, b) => make('title', a, b),
             caption: (a, b) => make('caption', a, b),
@@ -975,7 +977,7 @@ const tg = {
             setValue: (handle, value) => { __need('ui'); __uiSetValue(handle, value); },
             get: handle => {
                 __need('ui');
-                const frame = JSON.parse(__uiFrame(handle));
+                const frame = json(__uiFrame(handle), { x: 0, y: 0, width: 0, height: 0 });
                 const parts = String(__uiDescribe(handle) || '').split('|');
                 return { frame, type: parts[0], text: parts[2], hidden: parts[3] === 'hidden=true', alpha: Number(String(parts[4] || '').replace('alpha=', '')), value: __uiValue(handle) };
             },
@@ -989,8 +991,8 @@ const tg = {
             background: (handle, value) => { __need('ui'); __uiBackground(handle, value === undefined || value === null ? null : String(value)); },
             tap: handle => { __need('ui'); __uiTap(handle); },
             setFrame: (handle, rect) => { __need('ui'); __uiSetFrame(handle, rect || {}); },
-            frame: handle => { __need('ui'); return JSON.parse(__uiFrame(handle)); },
-            measure: handle => { __need('ui'); return JSON.parse(__uiMeasure(handle)); },
+            frame: handle => { __need('ui'); return json(__uiFrame(handle), { x: 0, y: 0, width: 0, height: 0 }); },
+            measure: handle => { __need('ui'); return json(__uiMeasure(handle), { width: 0, height: 0 }); },
             describe: handle => { __need('ui'); return __uiDescribe(handle); },
             animate: (handle, options, ms) => { __need('ui'); __uiAnimate(handle, options || {}, Number(ms === undefined ? 250 : ms) / 1000); },
             attach: () => { __need('ui'); __uiAttach(); },
