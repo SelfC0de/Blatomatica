@@ -111,7 +111,7 @@ private final class UIWidgetView: UIView {
     private(set) var blur: UIVisualEffectView?
     var onNeedsSize: (() -> Void)?
 
-    private var label: UILabel?
+    private(set) var label: UILabel?
     private var field: UITextField?
     private var toggle: UISwitch?
     private var checkbox: UIButton?
@@ -121,7 +121,7 @@ private final class UIWidgetView: UIView {
     private var segmented: UISegmentedControl?
     private var imageView: UIImageView?
     private var header: UIView?
-    private var headerHeight: NSLayoutConstraint?
+    private(set) var headerHeight: NSLayoutConstraint?
     private var stackView: UIStackView?
     private var insets = UIEdgeInsets.zero
     private var backgroundFill: UIColor?
@@ -322,10 +322,9 @@ private final class UIWidgetView: UIView {
         button.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
         button.titleLabel?.numberOfLines = 0
         button.titleLabel?.textAlignment = .center
-        button.contentEdgeInsets = UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 14)
         button.layer.cornerRadius = 10
         button.layer.cornerCurve = .continuous
-        _ = self.padded(button, insets: .zero)
+        _ = self.padded(button, insets: UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 14))
         self.content = button
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
         self.contentActionTarget = button
@@ -334,8 +333,7 @@ private final class UIWidgetView: UIView {
     private func buildIcon() {
         let button = UIButton(type: .system)
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.contentEdgeInsets = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
-        _ = self.padded(button, insets: .zero)
+        _ = self.padded(button, insets: UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8))
         self.content = button
         self.contentActionTarget = button
         button.widthAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
@@ -833,11 +831,20 @@ final class ExtensionUIHost: NSObject {
         if kind == .checkbox {
             self.drawCheckbox(node)
         }
-        if let children = props.objectForKeyedSubscript("children"), children.isArray, let list = children.toArray(), let body = node.body {
+        if let children = props.objectForKeyedSubscript("children"), children.isArray, let list = children.toArray(), let container = node.body {
+            let body: UIView
+            if let stack = container as? UIStackView {
+                body = stack
+            } else {
+                body = container
+            }
             for raw in list {
                 guard let number = raw as? NSNumber, let child = self.nodes[number.intValue], child.script == script else { continue }
                 child.view.removeFromSuperview()
-                body.addArrangedSubview(child.view)
+                (body as? UIStackView)?.addArrangedSubview(child.view)
+                if !(body is UIStackView) {
+                    body.addSubview(child.view)
+                }
                 child.parentView = body
             }
         }
