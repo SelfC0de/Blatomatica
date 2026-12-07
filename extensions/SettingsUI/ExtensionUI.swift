@@ -359,9 +359,6 @@ final class ExtensionUIHost: NSObject {
             return
         }
         view.isHidden = hidden
-        if let element = self.elements[handle] {
-            element.width = element.width
-        }
         self.layout()
     }
 
