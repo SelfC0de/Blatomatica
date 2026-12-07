@@ -130,7 +130,20 @@ jobs:
           if [ "$DISABLE_EXTENSIONS" = "true" ]; then
             args+=(--disableExtensions)
           fi
-          python3 build-system/Make/Make.py "${args[@]}"
+          python3 build-system/Make/Make.py "${args[@]}" 2>&1 | tee build.log
+
+      - name: Build errors
+        if: failure()
+        working-directory: src
+        shell: bash
+        run: |
+          [ -f build.log ] || exit 0
+          grep -a -E "error:|fatal error:|FAILED" build.log | tail -n 10 | while IFS= read -r line; do
+            line="${line//'%'/'%25'}"
+            line="${line//$'\r'/}"
+            line="${line//$'\n'/'%0A'}"
+            echo "::error::${line:0:900}"
+          done
 
       - name: Collect IPA
         shell: bash
