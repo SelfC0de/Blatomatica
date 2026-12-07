@@ -503,6 +503,36 @@ export default defineScript({
     };
   },
 });
+"""),
+            ("Hide History.js", """
+// name: Hide History
+// Hides the story circles above the chat list and keeps them hidden when the header rebuilds.
+export default defineScript({
+  name: 'Hide History',
+  description: 'Hides the stories strip above the chat list.',
+  version: '3.0.0',
+  grants: ['ui'],
+  setup(tg) {
+    let stopped = false;
+    const hide = () => {
+      if (stopped) return;
+      tg.chatList.setStoriesHidden(true);
+      for (const handle of tg.ui.find({ class: 'StoryPeerListComponent', max: 20 })) {
+        tg.ui.hide(handle);
+      }
+    };
+    hide();
+    const timer = setInterval(hide, 2000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      for (const handle of tg.ui.find({ class: 'StoryPeerListComponent', max: 20 })) {
+        tg.ui.show(handle);
+      }
+      tg.chatList.setStoriesHidden(false);
+    };
+  },
+});
 """)
         ]
         for (name, code) in samples {

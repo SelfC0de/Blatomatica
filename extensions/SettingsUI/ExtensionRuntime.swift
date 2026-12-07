@@ -478,6 +478,61 @@ return __module.exports;
             ExtensionUIHost.shared.screen(script: id)
         }
         set("__uiSize", uiSize)
+        let uiFind: @convention(block) (JSValue) -> [Double] = { [weak instance] query in
+            guard let instance, instance.running else { return [] }
+            return ExtensionUIHost.shared.find(script: id, js: instance.js, query: query).map(Double.init)
+        }
+        set("__uiFind", uiFind)
+        let uiDescribe: @convention(block) (Double) -> String = { raw in
+            ExtensionUIHost.shared.describe(script: id, handle: Int(raw))
+        }
+        set("__uiDescribe", uiDescribe)
+        let uiFrame: @convention(block) (Double) -> String = { raw in
+            ExtensionUIHost.shared.frameInfo(script: id, handle: Int(raw))
+        }
+        set("__uiFrame", uiFrame)
+        let uiMeasure: @convention(block) (Double) -> String = { raw in
+            ExtensionUIHost.shared.measureInfo(script: id, handle: Int(raw))
+        }
+        set("__uiMeasure", uiMeasure)
+        let uiHide: @convention(block) (Double, Bool) -> Void = { raw, hidden in
+            ExtensionUIHost.shared.setHidden(script: id, handle: Int(raw), hidden: hidden)
+        }
+        set("__uiHide", uiHide)
+        let uiAlpha: @convention(block) (Double, Double) -> Void = { raw, alpha in
+            ExtensionUIHost.shared.setAlpha(script: id, handle: Int(raw), alpha: alpha)
+        }
+        set("__uiAlpha", uiAlpha)
+        let uiText: @convention(block) (Double, String) -> Void = { raw, text in
+            ExtensionUIHost.shared.setText(script: id, handle: Int(raw), text: text)
+        }
+        set("__uiText", uiText)
+        let uiBackground: @convention(block) (Double, JSValue) -> Void = { raw, value in
+            let color: String?
+            if value.isUndefined || value.isNull {
+                color = nil
+            } else {
+                color = value.toString()
+            }
+            ExtensionUIHost.shared.setBackground(script: id, handle: Int(raw), color: color)
+        }
+        set("__uiBackground", uiBackground)
+        let uiTap: @convention(block) (Double) -> Void = { raw in
+            ExtensionUIHost.shared.tap(script: id, handle: Int(raw))
+        }
+        set("__uiTap", uiTap)
+        let uiSetFrame: @convention(block) (Double, JSValue) -> Void = { raw, options in
+            ExtensionUIHost.shared.setFrame(script: id, handle: Int(raw), options: options)
+        }
+        set("__uiSetFrame", uiSetFrame)
+        let uiSuperview: @convention(block) (Double, Double) -> Void = { raw, target in
+            ExtensionUIHost.shared.reparent(script: id, handle: Int(raw), into: Int(target))
+        }
+        set("__uiSuperview", uiSuperview)
+        let uiAttach: @convention(block) () -> Void = {
+            ExtensionUIHost.shared.attach()
+        }
+        set("__uiAttach", uiAttach)
 
         let chatListStories: @convention(block) (Bool) -> Void = { hidden in
             UserDefaults.standard.set(hidden, forKey: "blatomatica.hideStories")
@@ -821,6 +876,34 @@ const tg = {
         label: options => { __need('ui'); return __uiCreate({ ...options, type: 'label' }); },
         button: options => { __need('ui'); return __uiCreate({ ...options, type: 'button' }); },
         image: options => { __need('ui'); return __uiCreate({ ...options, type: 'image' }); },
+
+        // App views. `find` walks the live UIKit tree by class / accessibility id / text.
+        find: query => { __need('ui'); return __uiFind(query || {}); },
+        findOne: query => { __need('ui'); const list = __uiFind(query || {}); return list.length ? list[0] : 0; },
+        waitFor: (query, timeout) => new Promise((resolve, reject) => {
+            __need('ui');
+            const started = Date.now();
+            const limit = timeout === undefined ? 10000 : timeout;
+            const poll = () => {
+                const list = __uiFind(query || {});
+                if (list.length) return resolve(list);
+                if (Date.now() - started >= limit) return resolve([]);
+                setTimeout(poll, 250);
+            };
+            poll();
+        }),
+        describe: handle => { __need('ui'); return __uiDescribe(handle); },
+        frame: handle => { __need('ui'); return JSON.parse(__uiFrame(handle)); },
+        measure: handle => { __need('ui'); return JSON.parse(__uiMeasure(handle)); },
+        hide: (handle, hidden = true) => { __need('ui'); __uiHide(handle, hidden !== false); },
+        show: handle => { __need('ui'); __uiHide(handle, false); },
+        alpha: (handle, value) => { __need('ui'); __uiAlpha(handle, Number(value)); },
+        text: (handle, value) => { __need('ui'); __uiText(handle, String(value)); },
+        background: (handle, value) => { __need('ui'); __uiBackground(handle, value === undefined || value === null ? null : String(value)); },
+        tap: handle => { __need('ui'); __uiTap(handle); },
+        setFrame: (handle, rect) => { __need('ui'); __uiSetFrame(handle, rect || {}); },
+        attach: () => { __need('ui'); __uiAttach(); },
+
         header: text => ({ kind: 'header', text }),
         check: options => ({ kind: 'check', ...options }),
         input: options => ({ kind: 'input', ...options }),
