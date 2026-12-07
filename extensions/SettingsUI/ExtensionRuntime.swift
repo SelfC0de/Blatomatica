@@ -479,6 +479,16 @@ return __module.exports;
         }
         set("__uiSize", uiSize)
 
+        let chatListStories: @convention(block) (Bool) -> Void = { hidden in
+            UserDefaults.standard.set(hidden, forKey: "blatomatica.hideStories")
+            NotificationCenter.default.post(name: Notification.Name("blatomatica.hideStoriesChanged"), object: nil)
+        }
+        set("__chatListStories", chatListStories)
+        let chatListStoriesHidden: @convention(block) () -> Bool = {
+            return UserDefaults.standard.bool(forKey: "blatomatica.hideStories")
+        }
+        set("__chatListStoriesHidden", chatListStoriesHidden)
+
         let onUnload: @convention(block) (JSValue) -> Void = { [weak instance] function in
             guard let instance, Self.isFunction(function) else { return }
             instance.unloads.append(function)
@@ -787,8 +797,11 @@ const tg = {
         set: (key, value) => { __need('ghost'); __ghostSet(String(key), !!value); },
         onChange: () => ({ dispose() {} }),
     },
-    options: {
-        get: key => { __need('options'); const value = __optionsGet(String(key)); return value === null ? undefined : { value }; },
+    chatList: {
+        storiesHidden: () => { __need('ui'); return __chatListStoriesHidden(); },
+        setStoriesHidden: hidden => { __need('ui'); __chatListStories(!!hidden); },
+    },
+    options: {        get: key => { __need('options'); const value = __optionsGet(String(key)); return value === null ? undefined : { value }; },
         set: (key, value) => { __need('options'); __optionsSet(String(key), String(value)); },
         keys: () => { __need('options'); return __optionsKeys(); },
         onChange: () => ({ dispose() {} }),

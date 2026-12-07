@@ -17,8 +17,11 @@ info_bazel_plist="$src/Telegram/Telegram-iOS/InfoBazel.plist"
 telegram_build="$src/Telegram/BUILD"
 tabbar_node="$src/submodules/TabBarUI/Sources/TabBarNode.swift"
 tabbar_component="$src/submodules/TelegramUI/Components/TabBarComponent/Sources/TabBarComponent.swift"
+chat_list_bar="$src/submodules/TelegramUI/Components/ChatListHeaderComponent/Sources/ChatListNavigationBar.swift"
+chat_list_header="$src/submodules/TelegramUI/Components/ChatListHeaderComponent/Sources/ChatListHeaderComponent.swift"
+chat_list_controller="$src/submodules/ChatListUI/Sources/ChatListController.swift"
 
-for f in "$settings_build" "$root_controller" "$postbox_allowlist" "$postbox_importers" "$info_plist" "$info_bazel_plist" "$telegram_build" "$tabbar_component"; do
+for f in "$settings_build" "$root_controller" "$postbox_allowlist" "$postbox_importers" "$info_plist" "$info_bazel_plist" "$telegram_build" "$tabbar_component" "$chat_list_bar" "$chat_list_header" "$chat_list_controller"; do
   [ -f "$f" ] || { echo "missing file: $f" >&2; exit 1; }
 done
 for f in ExtensionStore.swift ExtensionRuntime.swift ExtensionManager.swift ExtensionsController.swift ExtensionUI.swift; do
@@ -263,6 +266,82 @@ if font_anchor not in text:
     raise SystemExit("TabBarComponent label font anchor not found")
 text = text.replace(font_anchor, "let titleFont = component.isSelected ? Font.semibold(9.0) : Font.medium(9.0)", 1)
 path.write_text(text, encoding="utf-8")
+PY
+
+# Blatomatica: a script can hide the chat list stories strip. The flag lives in UserDefaults and the size is
+# read at layout time, so no restart is needed: the bar reacts to the change notification below.
+python3 - "$chat_list_bar" "$chat_list_header" "$chat_list_controller" <<'PY'
+import pathlib
+import sys
+
+bar = pathlib.Path(sys.argv[1])
+text = bar.read_text(encoding="utf-8")
+anchor = """    public static let searchScrollHeight: CGFloat = searchScrollHeightValue()
+    public static let storiesScrollHeight: CGFloat = storiesHeightValue()
+"""
+if anchor not in text:
+    raise SystemExit("ChatListNavigationBar stories height anchor not found")
+replacement = """    public static let searchScrollHeight: CGFloat = searchScrollHeightValue()
+    // Blatomatica: the stories strip can be hidden by an extension; every reserved inset then falls to zero.
+    public static var storiesHidden: Bool {
+        return UserDefaults.standard.bool(forKey: "blatomatica.hideStories")
+    }
+    public static var storiesScrollHeight: CGFloat {
+        return storiesHidden ? 0.0 : storiesHeightValue()
+    }
+"""
+text = text.replace(anchor, replacement, 1)
+divide_anchor = "-offset / ChatListNavigationBar.storiesScrollHeight"
+if divide_anchor not in text:
+    raise SystemExit("ChatListNavigationBar stories fraction anchor not found")
+text = text.replace(divide_anchor, "-offset / max(1.0, ChatListNavigationBar.storiesScrollHeight)", 1)
+bar.write_text(text, encoding="utf-8")
+
+header = pathlib.Path(sys.argv[2])
+text = header.read_text(encoding="utf-8")
+title_anchor = "if !isSecondary && component.storySubscriptions != nil {"
+if title_anchor not in text:
+    raise SystemExit("ChatListHeaderComponent stories title anchor not found")
+text = text.replace(title_anchor, "if !isSecondary && component.storySubscriptions != nil && !ChatListNavigationBar.storiesHidden {", 1)
+remove_anchor = """                storyListTransition.setAlpha(view: storyPeerListComponentView, alpha: storyListAlpha)
+            }
+"""
+if remove_anchor not in text:
+    raise SystemExit("ChatListHeaderComponent stories view anchor not found")
+replacement = remove_anchor + """
+            if ChatListNavigationBar.storiesHidden, let storyPeerList = self.storyPeerList {
+                storyPeerList.view?.removeFromSuperview()
+                self.storyPeerList = nil
+            }
+"""
+text = text.replace(remove_anchor, replacement, 1)
+header.write_text(text, encoding="utf-8")
+
+controller = pathlib.Path(sys.argv[3])
+text = controller.read_text(encoding="utf-8")
+property_anchor = "    private var storiesPostingAvailabilityDisposable: Disposable?\n"
+if property_anchor not in text:
+    raise SystemExit("ChatListController stories disposable anchor not found")
+text = text.replace(property_anchor, property_anchor + "    private var storiesHiddenObserver: NSObjectProtocol?\n", 1)
+register_anchor = """            self.globalControlPanelsContextState = state
+            self.requestLayout(transition: .animated(duration: 0.4, curve: .spring))
+        })
+"""
+if register_anchor not in text:
+    raise SystemExit("ChatListController init anchor not found")
+text = text.replace(register_anchor, register_anchor + """
+        self.storiesHiddenObserver = NotificationCenter.default.addObserver(forName: Notification.Name("blatomatica.hideStoriesChanged"), object: nil, queue: .main, using: { [weak self] _ in
+            self?.requestLayout(transition: .immediate)
+        })
+""", 1)
+dispose_anchor = "        self.storiesPostingAvailabilityDisposable?.dispose()\n"
+if dispose_anchor not in text:
+    raise SystemExit("ChatListController deinit anchor not found")
+text = text.replace(dispose_anchor, dispose_anchor + """        if let storiesHiddenObserver = self.storiesHiddenObserver {
+            NotificationCenter.default.removeObserver(storiesHiddenObserver)
+        }
+""", 1)
+controller.write_text(text, encoding="utf-8")
 PY
 
 echo "extensions applied: Ghost and Extensions tabs, script runtime and editor, document sharing"
