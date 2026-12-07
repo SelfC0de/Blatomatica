@@ -369,11 +369,11 @@ final class ExtensionUIHost: NSObject {
 
     @objc private func panned(_ recognizer: UIPanGestureRecognizer) {
         guard let view = recognizer.view,
-              let element = self.elements.first(where: { $0.value.view === view }) else {
+              let pair = self.elements.first(where: { $0.value.view === view }) else {
             return
         }
         let translation = recognizer.translation(in: view.superview)
-        element.dragOffset = CGPoint(x: element.dragOffset.x + translation.x, y: element.dragOffset.y + translation.y)
+        pair.value.dragOffset = CGPoint(x: pair.value.dragOffset.x + translation.x, y: pair.value.dragOffset.y + translation.y)
         recognizer.setTranslation(.zero, in: view.superview)
         self.layout()
     }
