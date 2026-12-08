@@ -1004,7 +1004,7 @@ return __module.exports;
         }
         set("__chatReact", chatReact)
 
-        let notify: @convention(block) (String, String, Double) -> Double = { [weak self] title, body, delay in
+        let notifyNative: @convention(block) (String, String, Double) -> Double = { [weak self] title, body, delay in
             guard let self else { return 0 }
             let request = self.newCall(id)
             let center = UNUserNotificationCenter.current()
@@ -1025,7 +1025,7 @@ return __module.exports;
             }
             return Double(request)
         }
-        set("__notify", notify)
+        set("__notify", notifyNative)
 
         let share: @convention(block) (String) -> Void = { text in
             DispatchQueue.main.async {
@@ -1188,7 +1188,7 @@ return __module.exports;
             var seen: [Int64: Int32] = [:]
             for item in list.items {
                 guard let message = item.messages.first else { continue }
-                let peerId = item.id.toInt64()
+                let peerId = Self.peerId(item.id)
                 seen[peerId] = message.timestamp
                 if self.lastTop[peerId] != message.timestamp {
                     let previous = self.lastTop[peerId]
@@ -1204,7 +1204,7 @@ return __module.exports;
                         "text": message.text,
                         "authorId": message.author?.id.toInt64() ?? 0,
                         "timestamp": Int(message.timestamp),
-                        "outgoing": message.flags.contains(.Outgoing),
+                        "outgoing": !message.flags.contains(.Incoming),
                         "media": media,
                         "threadId": message.threadId ?? 0,
                     ])
@@ -1259,7 +1259,7 @@ return __module.exports;
             "authorId": message.author?.id.toInt64() ?? 0,
             "authorTitle": message.author?.debugDisplayTitle ?? "",
             "timestamp": Int(message.timestamp),
-            "outgoing": message.flags.contains(.Outgoing),
+            "outgoing": !message.flags.contains(.Incoming),
             "threadId": message.threadId ?? 0,
             "media": message.media.first.map { String(describing: type(of: $0)) } ?? "",
         ]
@@ -1274,7 +1274,7 @@ return __module.exports;
             "authorId": message.author?.id.toInt64() ?? 0,
             "authorTitle": message.author.map { EnginePeer($0).debugDisplayTitle } ?? "",
             "timestamp": Int(message.timestamp),
-            "outgoing": message.flags.contains(.Outgoing),
+            "outgoing": !message.flags.contains(.Incoming),
             "threadId": message.threadId ?? 0,
             "media": message.media.first.map { String(describing: type(of: $0)) } ?? "",
         ]
@@ -1299,7 +1299,7 @@ return __module.exports;
             pinned = false
         }
         return [
-            "id": item.id.toInt64(),
+            "id": Self.peerId(item.id),
             "title": peer?.debugDisplayTitle ?? "",
             "username": peer?.addressName ?? "",
             "kind": kind,
@@ -1339,6 +1339,13 @@ return __module.exports;
 
     private static func messageId(_ peer: Double, _ namespace: Double, _ id: Double) -> MessageId {
         return MessageId(peerId: PeerId(Int64(peer)), namespace: Int32(namespace), id: Int32(id))
+    }
+
+    private static func peerId(_ id: EngineChatList.Item.Id) -> Int64 {
+        switch id {
+        case let .peer(peerId):
+            return peerId.toInt64()
+        }
     }
 
     // MARK: - Natives
