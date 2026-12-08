@@ -40,7 +40,8 @@ tg.ui.panel({ title, zone, draggable, width, maxHeight, padding, spacing, backgr
 | `free` | где скажешь через `x`/`y`, обычно с `draggable: true` |
 
 Короткие формы: `tg.ui.top()`, `bottom()`, `center()`, `left()`, `right()`, `floating()`.
-`draggable: true` таскает панель за заголовок. Крестик в заголовке скрывает панель и зовёт `onClose`.
+`x`/`y` сдвигают панель от выбранной зоны, у `free` — это сама позиция. `draggable: true` таскает панель за
+заголовок. Крестик в заголовке скрывает панель и зовёт `onClose`.
 
 ## Контейнеры
 

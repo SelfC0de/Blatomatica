@@ -82,6 +82,7 @@ private final class UINode {
     var collapsed = false
     var minWidth: CGFloat = 120
     var minHeight: CGFloat = 40
+    var selected = false
     var padding: CGFloat = 12
     var spacing: CGFloat = 8
     var anchor = CGPoint(x: 0.5, y: 1.0)
@@ -315,6 +316,9 @@ private final class UIWidgetView: UIView {
         label.setContentHuggingPriority(.defaultHigh, for: .vertical)
         _ = self.padded(label, insets: UIEdgeInsets(top: 2, left: 0, bottom: 2, right: 0))
         self.label = label
+        if self.kind == .chip {
+            self.contentActionTarget = self
+        }
     }
 
     private func buildButton() {
@@ -915,6 +919,7 @@ final class ExtensionUIHost: NSObject {
         switch node.kind {
         case .toggle: return JSValue(bool: view.toggleControl?.isOn ?? false, in: node.js)
         case .checkbox: return JSValue(bool: view.checkboxControl?.isSelected ?? false, in: node.js)
+        case .chip: return JSValue(bool: node.selected, in: node.js)
         case .slider: return JSValue(double: Double(view.sliderControl?.value ?? 0), in: node.js)
         case .field: return JSValue(object: view.textControl?.text ?? "", in: node.js)
         case .segmented: return JSValue(int32: Int32(view.segmentedControl?.selectedSegmentIndex ?? 0), in: node.js)
@@ -933,6 +938,9 @@ final class ExtensionUIHost: NSObject {
         case .checkbox:
             view.checkboxControl?.isSelected = value.toBool()
             self.drawCheckbox(node)
+        case .chip:
+            node.selected = value.toBool()
+            self.styleChip(node)
         case .slider:
             view.sliderControl?.value = Float(value.toDouble())
             self.updateSliderLabel(node)
@@ -954,13 +962,22 @@ final class ExtensionUIHost: NSObject {
             return
         }
         switch node.kind {
-        case .button, .icon, .checkbox, .chip, .image, .card:
+        case .button, .icon, .image, .card:
             (target as? UIButton)?.addTarget(self, action: #selector(self.tapped(_:)), for: .touchUpInside)
             if !(target is UIControl) {
                 let tap = UITapGestureRecognizer(target: self, action: #selector(self.tappedRecognizer(_:)))
                 target.addGestureRecognizer(tap)
                 target.isUserInteractionEnabled = true
             }
+        case .checkbox:
+            // One gesture for the whole row, so the label is tappable too.
+            let tap = UITapGestureRecognizer(target: self, action: #selector(self.tappedRecognizer(_:)))
+            node.view.addGestureRecognizer(tap)
+            node.view.isUserInteractionEnabled = true
+        case .chip:
+            let tap = UITapGestureRecognizer(target: self, action: #selector(self.tappedRecognizer(_:)))
+            node.view.addGestureRecognizer(tap)
+            node.view.isUserInteractionEnabled = true
         case .toggle:
             (target as? UISwitch)?.addTarget(self, action: #selector(self.changed(_:)), for: .valueChanged)
         case .slider:
@@ -994,9 +1011,17 @@ final class ExtensionUIHost: NSObject {
         }
         guard let node = self.node(for: sender) else { return }
         if node.kind == .chip {
+            node.selected.toggle()
+            self.styleChip(node)
             self.invoke(node, event: "change", payload: self.value(script: node.script, handle: node.handle))
         }
         self.invoke(node, event: "tap", payload: nil)
+    }
+
+    private func styleChip(_ node: UINode) {
+        let palette = self.palette()
+        node.view.setBackground(node.selected ? palette.accent : palette.card)
+        node.view.setTextColor(node.selected ? palette.background : palette.text)
     }
 
     @objc private func tappedRecognizer(_ sender: UITapGestureRecognizer) {
@@ -1400,7 +1425,8 @@ final class ExtensionUIHost: NSObject {
             node.view.contentActionTarget?.tintColor = Self.color(tint, palette: palette)
         }
         if node.kind == .chip {
-            node.view.toggleControl?.isOn = Self.boolean(props, "selected")
+            node.selected = Self.boolean(props, "selected")
+            self.styleChip(node)
         }
         if node.kind == .divider, let color = Self.string(props, "color") {
             node.view.content?.backgroundColor = Self.color(color, palette: palette)
