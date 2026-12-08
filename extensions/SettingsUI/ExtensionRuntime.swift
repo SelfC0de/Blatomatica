@@ -822,7 +822,8 @@ return __module.exports;
             guard let self, let context = self.context else { return }
             let peerId = PeerId(Int64(raw))
             let _ = context.account.postbox.transaction { transaction -> EnginePeer? in
-                return transaction.getPeer(peerId).map(EnginePeer.init)
+                guard let peer = transaction.getPeer(peerId) else { return nil }
+                return EnginePeer(peer)
             }.start(next: { peer in
                 guard let peer else { return }
                 DispatchQueue.main.async {
