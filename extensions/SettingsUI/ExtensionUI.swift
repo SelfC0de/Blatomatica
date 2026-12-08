@@ -1439,7 +1439,7 @@ final class ExtensionUIHost: NSObject {
                     label?.text = title
                 }
                 label?.textColor = palette.text
-                if let title = Self.string(props, "title"), header.subviews.contains(where: { $0 is UIButton }) == false {
+                if Self.string(props, "title") != nil, header.subviews.contains(where: { $0 is UIButton }) == false {
                     let close = UIButton(type: .system)
                     close.setImage(UIImage(systemName: "xmark"), for: .normal)
                     close.tintColor = palette.secondary
