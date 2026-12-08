@@ -1097,14 +1097,17 @@ final class ExtensionUIHost: NSObject {
         var visited = 0
 
         func matches(_ view: UIView) -> Bool {
-            if let needleClass, !String(describing: type(of: view)).lowercased().contains(needleClass) {
-                return false
+            if let needleClass {
+                let classes = String(describing: type(of: view)).lowercased() + "|" + (Self.nodeClass(view)?.lowercased() ?? "")
+                if !classes.contains(needleClass) {
+                    return false
+                }
             }
             if let needleId, view.accessibilityIdentifier != needleId {
                 return false
             }
             if let needleText {
-                let text = [view.accessibilityLabel, view.accessibilityValue, (view as? UILabel)?.text, (view as? UITextField)?.text, (view as? UIButton)?.title(for: .normal)]
+                let text = [view.accessibilityLabel, view.accessibilityValue, Self.nodeLabel(view), (view as? UILabel)?.text, (view as? UITextField)?.text, (view as? UIButton)?.title(for: .normal)]
                     .compactMap { $0 }
                     .joined(separator: " ")
                 if text.range(of: needleText, options: .caseInsensitive) == nil {
@@ -1142,8 +1145,22 @@ final class ExtensionUIHost: NSObject {
         return node.handle
     }
 
-    func parent(script: String, handle: Int) -> Int {
-        guard let node = self.nodes[handle], node.script == script, let superview = self.target(node).superview, superview !== self.container else {
+    private static func node(_ view: UIView) -> NSObject? {
+        guard view.responds(to: NSSelectorFromString("asyncdisplaykit_node")) else { return nil }
+        return view.value(forKey: "asyncdisplaykit_node") as? NSObject
+    }
+
+    private static func nodeClass(_ view: UIView) -> String? {
+        guard let node = self.node(view) else { return nil }
+        return String(describing: type(of: node))
+    }
+
+    private static func nodeLabel(_ view: UIView) -> String? {
+        guard let node = self.node(view), node.responds(to: NSSelectorFromString("accessibilityLabel")) else { return nil }
+        return node.value(forKey: "accessibilityLabel") as? String
+    }
+
+    func parent(script: String, handle: Int) -> Int {        guard let node = self.nodes[handle], node.script == script, let superview = self.target(node).superview, superview !== self.container else {
             return 0
         }
         return self.adopt(superview, script: script, js: node.js)
@@ -1164,11 +1181,13 @@ final class ExtensionUIHost: NSObject {
                 text = field.text
             } else if let textView = view as? UITextView {
                 text = textView.text
-            } else if view.subviews.isEmpty {
+            } else {
                 text = view.accessibilityLabel
             }
             if let value = text?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty, seen.insert(value).inserted {
                 out.append(String(value.prefix(2000)))
+            } else if let node = Self.nodeLabel(view)?.trimmingCharacters(in: .whitespacesAndNewlines), !node.isEmpty, seen.insert(node).inserted {
+                out.append(String(node.prefix(2000)))
             }
             for sub in view.subviews {
                 walk(sub)
@@ -1183,10 +1202,10 @@ final class ExtensionUIHost: NSObject {
         guard let node = self.nodes[handle], node.script == script else { return "" }
         let view = self.target(node)
         let frame = self.frameInfo(script: script, handle: handle)
-        let text = [(view as? UILabel)?.text, (view as? UIButton)?.title(for: .normal), view.accessibilityIdentifier, view.accessibilityLabel]
+        let text = [(view as? UILabel)?.text, (view as? UIButton)?.title(for: .normal), Self.nodeLabel(view), view.accessibilityIdentifier, view.accessibilityLabel]
             .compactMap { $0 }
             .first ?? node.textValue
-        return "\(String(describing: type(of: view)))|\(frame)|\(text)|hidden=\(view.isHidden)|alpha=\(view.alpha)"
+        return "\(Self.nodeClass(view) ?? String(describing: type(of: view)))|\(frame)|\(text)|hidden=\(view.isHidden)|alpha=\(view.alpha)"
     }
 
     func frameInfo(script: String, handle: Int) -> String {
@@ -1629,6 +1648,17 @@ final class ExtensionUIHost: NSObject {
             }
         }
         bar.selectedSegmentIndex = 0
+        let pages = node.tabs
+        DispatchQueue.main.async { [weak node] in
+            guard let node, node.tabBar === bar else { return }
+            // Inserting segments moves the selection; force the first page once more after layout.
+            bar.selectedSegmentIndex = 0
+            for (index, page) in pages.enumerated() {
+                page.isHidden = index != 0
+            }
+            node.activeTab = 0
+            self.scheduleLayout()
+        }
     }
 
     @objc private func switchedTab(_ sender: UISegmentedControl) {

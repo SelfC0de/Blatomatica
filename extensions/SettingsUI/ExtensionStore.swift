@@ -691,7 +691,7 @@ export default defineScript({
     };
 
     const watchPage = tg.ui.column();
-    tg.ui.add(watchPage, watchTime, watchStatus, tg.ui.row({ children: [watchStart, watchLap, watchReset] }), laps);
+    tg.ui.add(watchPage, watchTime, watchStatus, tg.ui.row({ children: [watchStart, watchLap] }), watchReset, laps);
 
     const tabs = tg.ui.tabs([
       { title: 'Таймер', children: [timerPage] },
@@ -915,7 +915,7 @@ export default defineScript({
     const apply = () => {
       if (stopped || tg.storage.get('ads') === false) return;
       const alive = new Set();
-      for (const needle of ['Реклама', 'Sponsored']) {
+      for (const needle of ['Реклама', 'Спонсор', 'Sponsored']) {
         for (const found of tg.ui.find({ text: needle, max: 12 })) {
           let handle = found;
           for (let level = 0; level < 9 && handle; level += 1) {
@@ -965,7 +965,7 @@ export default defineScript({
   setup(tg) {
     const palettes = ['#3b82f6', '#10b981', '#8b5cf6', '#f97316'];
     void palettes;
-    const names = { 'Тема': 'theme', 'Синий': '#3b82f6', 'Зелёный': '#10b981', 'Фиолетовый': '#8b5cf6', 'Оранжевый': '#f97316', 'Как было': '' };
+    const names = { 'Синий': '#3b82f6', 'Зелёный': '#10b981', 'Фиолет.': '#8b5cf6', 'Оранж.': '#f97316', 'Тема': 'theme', 'Как было': '' };
     const stored = tg.storage.get('color');
     let choice = typeof stored === 'string' ? stored : 'theme';
     let withHeader = tg.storage.get('header') === true;
@@ -974,11 +974,12 @@ export default defineScript({
     const panel = tg.ui.top('Оформление', { zone: 'top-left', width: 250 });
     const chips = [];
     const row = tg.ui.row();
+    const row2 = tg.ui.row();
     for (const title of Object.keys(names)) {
       const value = names[title];
       const chip = tg.ui.chip(title, { selected: value === choice, onChange: () => choose(value) });
       chips.push([chip, value]);
-      tg.ui.add(row, chip);
+      tg.ui.add(chips.length <= 3 ? row : row2, chip);
     }
     const headerToggle = tg.ui.toggle('Шапка', { value: withHeader, onChange: value => {
       withHeader = value;
@@ -986,7 +987,7 @@ export default defineScript({
       if (!value) restoreHeader();
       else apply();
     } });
-    tg.ui.add(panel, row, headerToggle, tg.ui.caption('Цвет применяется к нижней панели.'));
+    tg.ui.add(panel, row, row2, headerToggle, tg.ui.caption('Цвет применяется к нижней панели.'));
 
     const screen = tg.ui.screen();
     const resolve = () => {
@@ -1081,12 +1082,14 @@ export default defineScript({
     const count = tg.ui.caption('Открой чат и нажми «Сканировать».');
     const list = tg.ui.column();
     const actions = tg.ui.row();
+    const actions2 = tg.ui.row();
     const scanButton = tg.ui.button('Сканировать', { onTap: () => scan() });
     const copyButton = tg.ui.button('Копировать', { onTap: () => copy() });
     const fileButton = tg.ui.button('В файл', { onTap: () => save() });
     const clearButton = tg.ui.button('Очистить', { onTap: () => clear() });
-    tg.ui.add(actions, scanButton, copyButton, fileButton, clearButton);
-    tg.ui.add(panel, count, tg.ui.divider(), list, actions);
+    tg.ui.add(actions, scanButton, copyButton);
+    tg.ui.add(actions2, fileButton, clearButton);
+    tg.ui.add(panel, count, tg.ui.divider(), list, actions, actions2);
 
     const buckets = { links: new Set(), mails: new Set(), phones: new Set(), mentions: new Set() };
     let lines = [];
@@ -1164,6 +1167,7 @@ export default defineScript({
       tg.ui.set(count, { text: 'Открой чат и нажми «Сканировать».' });
     };
 
+    setTimeout(scan, 500);
     return () => tg.ui.clear();
   },
 });
