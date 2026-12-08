@@ -81,6 +81,7 @@ private final class UINode {
     var draggable = false
     var collapsed = false
     var minWidth: CGFloat = 120
+    var minHeight: CGFloat = 40
     var padding: CGFloat = 12
     var spacing: CGFloat = 8
     var anchor = CGPoint(x: 0.5, y: 1.0)
@@ -249,11 +250,11 @@ private final class UIWidgetView: UIView {
             stack.alignment = .fill
             scroll.addSubview(stack)
             NSLayoutConstraint.activate([
-                stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 12),
-                stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -12),
-                stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 12),
-                stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -12),
-                stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -24),
+                stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+                stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+                stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+                stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+                stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
             ])
             self.body = stack
             return
@@ -1617,14 +1618,19 @@ final class ExtensionUIHost: NSObject {
         for node in self.nodes.values where node.owned && node.kind == .panel {
             guard node.view.superview != nil else { continue }
             let margin: CGFloat = 12
+            // The tab bar is not part of the safe area, so the bottom zone clears it by hand.
+            let tabBar: CGFloat = 49
             let width = min(node.width ?? 340, bounds.width - insets.left - insets.right - margin * 2)
-            let fitting = node.view.systemLayoutSizeFitting(
-                CGSize(width: width, height: 0),
+            let bodyHeight = node.body?.systemLayoutSizeFitting(
+                CGSize(width: max(0, width - node.padding * 2), height: 0),
                 withHorizontalFittingPriority: .required,
                 verticalFittingPriority: .fittingSizeLevel
-            )
+            ).height ?? 0
+            let headerShown = node.view.headerControl?.isHidden == false
+            let chrome: CGFloat = (headerShown ? 44 : 0) + node.padding * 2
             let maxHeight = node.maxHeight ?? max(160, (bounds.height - insets.top - insets.bottom) * 0.62)
-            let height = min(max(56, node.height ?? fitting.height), maxHeight)
+            let natural = chrome + bodyHeight
+            let height = min(max(node.minHeight, node.height ?? natural), maxHeight)
             let size = CGSize(width: max(node.minWidth, width), height: height)
 
             var origin: CGPoint
@@ -1646,10 +1652,16 @@ final class ExtensionUIHost: NSObject {
             case "free":
                 origin = CGPoint(x: node.offset.x, y: node.offset.y)
             default:
-                origin = CGPoint(x: (bounds.width - size.width) * 0.5, y: bounds.height - insets.bottom - margin - size.height)
+                origin = CGPoint(x: (bounds.width - size.width) * 0.5, y: bounds.height - insets.bottom - tabBar - margin - size.height)
+            }
+            if node.zone != "free" {
+                origin.x += node.offset.x
+                origin.y += node.offset.y
             }
             origin.x += node.dragOffset.x
             origin.y += node.dragOffset.y
+            origin.x = max(margin + insets.left, min(origin.x, bounds.width - insets.right - margin - size.width))
+            origin.y = max(insets.top + margin, min(origin.y, bounds.height - insets.bottom - margin - size.height))
             if node.zone == "fill" {
                 let fill = CGSize(width: bounds.width - insets.left - insets.right - margin * 2, height: bounds.height - insets.top - insets.bottom - margin * 2)
                 node.view.frame = CGRect(origin: origin, size: fill)
@@ -1657,7 +1669,7 @@ final class ExtensionUIHost: NSObject {
                 node.view.frame = CGRect(origin: origin, size: size)
             }
             if let scroll = node.view.scroll {
-                scroll.isScrollEnabled = (node.zone != "fill") && fitting.height > maxHeight
+                scroll.isScrollEnabled = (node.zone != "fill") && natural > maxHeight
             }
         }
     }
