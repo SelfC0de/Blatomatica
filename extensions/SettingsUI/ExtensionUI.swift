@@ -774,6 +774,47 @@ final class ExtensionUIHost: NSObject {
         self.scheduleLayout()
     }
 
+    /// Transient message near the bottom. Not a node: it leaves on its own and never takes touches.
+    func toast(script: String, text: String, milliseconds: Double) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !text.isEmpty else { return }
+            let scene = self.scene(for: script)
+            let box = UIView()
+            box.backgroundColor = UIColor.black.withAlphaComponent(0.82)
+            box.layer.cornerRadius = 12.0
+            box.clipsToBounds = true
+            box.isUserInteractionEnabled = false
+            box.translatesAutoresizingMaskIntoConstraints = false
+            let label = UILabel()
+            label.text = text
+            label.textColor = .white
+            label.font = .systemFont(ofSize: 14.0, weight: .medium)
+            label.numberOfLines = 0
+            label.textAlignment = .center
+            label.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(label)
+            scene.addSubview(box)
+            NSLayoutConstraint.activate([
+                box.centerXAnchor.constraint(equalTo: scene.centerXAnchor),
+                box.bottomAnchor.constraint(equalTo: scene.safeAreaLayoutGuide.bottomAnchor, constant: -90.0),
+                box.widthAnchor.constraint(lessThanOrEqualTo: scene.widthAnchor, multiplier: 0.85),
+                label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 14.0),
+                label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -14.0),
+                label.topAnchor.constraint(equalTo: box.topAnchor, constant: 9.0),
+                label.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -9.0),
+            ])
+            box.alpha = 0.0
+            UIView.animate(withDuration: 0.18) {
+                box.alpha = 1.0
+            }
+            UIView.animate(withDuration: 0.25, delay: max(0.6, milliseconds / 1000.0), options: []) {
+                box.alpha = 0.0
+            } completion: { _ in
+                box.removeFromSuperview()
+            }
+        }
+    }
+
     func destroy(script: String) {
         self.dropAll(script: script)
         self.scenes.removeValue(forKey: script)?.removeFromSuperview()

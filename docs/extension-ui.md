@@ -141,19 +141,82 @@ tg.system.clipboard.set('текст'); tg.system.clipboard.get();
 tg.system.battery();                     // { level, state, low }
 tg.system.memory();                      // { used, total } в байтах
 tg.system.open('https://telegram.org');
+tg.system.notify('Заголовок', 'Текст', 60);   // локальное уведомление через 60 с (0 — сразу)
+tg.system.share('текст');                // системный лист «Поделиться»
+tg.system.keepAwake(true);               // не гасить экран, пока скрипт включён
+tg.system.brightness(); tg.system.setBrightness(0.8);
+tg.system.shortcuts([{ id: 'note', title: 'Заметка', symbol: 'note.text' }]);
+```
+
+Быстрые действия из `shortcuts` приходят событием `shortcut` с полем `id` (см. «События»).
+
+## События
+
+Нужен грант `chat`.
+
+```js
+const sub = tg.events.on('message', m => {
+  tg.log(m.peerTitle, m.text, m.outgoing ? 'исходящее' : 'входящее');
+});
+tg.events.on('chatOpen', c => tg.log('открыт', c.peerId));
+tg.events.on('chatClose', () => tg.log('чат закрыт'));
+tg.events.on('appActive', () => {});
+tg.events.on('shortcut', s => tg.log('быстрое действие', s.id));
+sub.dispose();                            // отписка, ещё есть tg.events.once(name, fn)
+```
+
+Событие `message` приходит на новое верхнее сообщение любого чата из списка: `peerId`, `peerTitle`, `messageId`,
+`namespace`, `text`, `authorId`, `timestamp`, `outgoing`, `threadId`, `media`. Истории и правки не дублируются,
+пока открыт экран. Подписка запускает опрос, без подписок он спит.
+
+## Чаты и профили
+
+```js
+tg.chat.current();                        // { peerId, threadId } или null
+tg.chat.open(peerId);
+tg.chat.list(50);                         // [{ id, title, username, kind, unread, muted, pinned, topMessage, ... }]
+tg.chat.search('счёт', 20);               // поиск в открытом чате
+tg.chat.send(peerId, 'Привет', { silent: true, replyTo: messageId });
+tg.chat.reply(peerId, messageId, 'Ответ');
+tg.chat.edit(peerId, messageId, 'Новый текст');
+tg.chat.delete(peerId, [messageId]);
+tg.chat.forward(sourcePeerId, [messageId], targetPeerId);
+tg.chat.pin(peerId, messageId); tg.chat.pin(peerId, messageId, true);
+tg.chat.react(peerId, messageId, '👍'); tg.chat.react(peerId, messageId, '');
+tg.peers.get(peerId);                     // { id, title, username, phone, kind, isVerified, isPremium }
+tg.peers.me(); tg.peers.folders();        // профили и папки
+tg.chat.input(); tg.chat.setInput('черновик');
+```
+
+Отправка, правка, удаление и пересылка возвращают Promise с id сообщения (или `null`), ошибки сети не роняют скрипт.
+
+## Тост, поиск по id и расписание
+
+```js
+tg.ui.toast('Готово', 1500);              // всплывает и уходит, тапы не перехватывает
+tg.ui.query('chat.input');                // стабильный accessibilityIdentifier
+tg.ui.watch({ text: 'Реклама' }, list => tg.log(list.length), 800);
+tg.schedule.after(5000, () => tg.ui.toast('пять секунд'));
+tg.schedule.every(60000, () => tg.log('минута'), 'minute');   // key переживает перезапуск
+tg.schedule.clear('minute');
 ```
 
 ## Готовые скрипты
 
-В папке скриптов лежат `Utility`, `Calculator`, `No ADS`, `TabVar Switcher`, `Export Database` и `Battery`.
-Это рабочие примеры: таймер и секундомер, калькулятор, чистка рекламы и историй, перекраска панели,
-сбор контактов из чата и монитор батареи.
+В папке скриптов лежат `Utility`, `Calculator`, `No ADS`, `TabVar Switcher`, `Export Database`, `Battery`,
+`Chat Tools`, `Auto Reply` и `Quick Note`. Это рабочие примеры: таймер и секундомер, калькулятор, чистка рекламы
+и историй, перекраска панели, сбор контактов из чата, монитор батареи, панель для открытого чата, автоответ
+и ежедневные заметки.
+
+`Auto Reply` отвечает не чаще раза в минуту и только в личных чатах; `Quick Note` пишет в `notes/<дата>.txt`
+в папке скрипта. Оба можно выключить тумблером на панели.
 
 ## Ошибки
 
 | Что видно | Причина |
 | --- | --- |
 | `not-granted: ui` | не выдан грант `ui` |
+| `not-granted: chat` | не выдан грант `chat` (события и чаты) |
 | Панель не появилась | скрипт упал в `setup` — смотри журнал |
 | Панель обрезана | задан `height`; убери или увеличь `maxHeight` |
 | Тап не проходит | элемент без `onTap` неинтерактивен, это нормально |

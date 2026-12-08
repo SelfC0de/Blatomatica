@@ -1,5 +1,6 @@
 import AudioToolbox
 import Darwin
+import Display
 import Foundation
 import JavaScriptCore
 import TelegramCore
@@ -7,6 +8,7 @@ import AccountContext
 import Postbox
 import SwiftSignalKit
 import UIKit
+import UserNotifications
 
 enum ExtensionLogLevel: String {
     case info = "Info"
@@ -33,6 +35,9 @@ final class ExtensionRuntime {
         var calling = false
         var pendingFault: String?
         var fetchIds: Set<String> = []
+        var events: [String: Int] = [:]
+        var awake = false
+        var schedule: [String: (due: TimeInterval, every: Bool, source: String)] = [:]
 
         init(id: String, entry: URL, root: URL, js: JSContext) {
             self.id = id
@@ -55,6 +60,36 @@ final class ExtensionRuntime {
     private var fetchTasks: [String: URLSessionDataTask] = [:]
     private var fetchResults: [String: (status: Int, body: String, error: String?)] = [:]
     private var nextFetch = 1
+
+    private var callResults: [Int: String] = [:]
+    private var nextCall = 1
+    private var pollTimer: Foundation.Timer?
+    private var lastChatPeer: Int64?
+    private var lastTop: [Int64: Int32] = [:]
+    private var eventSubscribers = 0
+    private var lifecycleObservers: [NSObjectProtocol] = []
+    private var idleTimerWasOn = false
+
+    init() {
+        let center = NotificationCenter.default
+        self.lifecycleObservers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.emit("appActive")
+        })
+        self.lifecycleObservers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.emit("appBackground")
+        })
+        self.lifecycleObservers.append(center.addObserver(forName: Notification.Name("blatomatica.shortcut"), object: nil, queue: .main) { [weak self] note in
+            let raw = note.object as? String ?? ""
+            self?.emit("shortcut", ["id": raw.hasPrefix("blatomatica.") ? String(raw.dropFirst("blatomatica.".count)) : raw])
+        })
+    }
+
+    deinit {
+        self.pollTimer?.invalidate()
+        for observer in self.lifecycleObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
 
     func isRunning(_ id: String) -> Bool {
         return self.instances[id] != nil
@@ -175,7 +210,13 @@ final class ExtensionRuntime {
         instance.js.exceptionHandler = nil
         instance.cleanup = nil
         instance.unloads.removeAll()
+        instance.events.removeAll()
         instance.modules.removeAll()
+        if instance.awake {
+            instance.awake = false
+            self.refreshIdleTimer()
+        }
+        self.updatePolling()
         ExtensionUIHost.shared.destroy(script: id)
         self.log(id, .info, "stopped")
         self.changed()
@@ -571,6 +612,10 @@ return __module.exports;
             ExtensionUIHost.shared.attach()
         }
         set("__uiAttach", uiAttach)
+        let uiToast: @convention(block) (String, Double) -> Void = { text, ms in
+            ExtensionUIHost.shared.toast(script: id, text: text, milliseconds: ms)
+        }
+        set("__uiToast", uiToast)
 
         let chatListStories: @convention(block) (Bool) -> Void = { hidden in
             UserDefaults.standard.set(hidden, forKey: "blatomatica.hideStories")
@@ -724,7 +769,578 @@ return __module.exports;
             }
         }
         set("__openURL", openURL)
+
+        let eventOn: @convention(block) (String) -> Void = { [weak self, weak instance] name in
+            guard let instance else { return }
+            instance.events[name, default: 0] += 1
+            self?.updatePolling()
+        }
+        set("__eventOn", eventOn)
+        let eventOff: @convention(block) (String) -> Void = { [weak self, weak instance] name in
+            guard let instance else { return }
+            let count = (instance.events[name] ?? 1) - 1
+            if count <= 0 {
+                instance.events.removeValue(forKey: name)
+            } else {
+                instance.events[name] = count
+            }
+            self?.updatePolling()
+        }
+        set("__eventOff", eventOff)
+
+        let callResult: @convention(block) (Double) -> String = { [weak self] raw in
+            return self?.callResults[Int(raw)] ?? ""
+        }
+        set("__callResult", callResult)
+
+        let chatCurrent: @convention(block) () -> String = {
+            guard let chat = Self.chatController(), let peerId = chat.chatLocation.peerId else {
+                return "null"
+            }
+            return Self.encode([
+                "peerId": peerId.toInt64(),
+                "threadId": chat.chatLocation.threadId ?? 0,
+            ])
+        }
+        set("__chatCurrent", chatCurrent)
+
+        let chatInput: @convention(block) () -> String = {
+            guard let view = Self.chatController()?.view, let field = Self.inputField(in: view) else { return "" }
+            return field.text ?? ""
+        }
+        set("__chatInput", chatInput)
+        let chatSetInput: @convention(block) (String) -> Void = { text in
+            DispatchQueue.main.async {
+                guard let view = Self.chatController()?.view, let field = Self.inputField(in: view) else { return }
+                field.text = text
+                field.delegate?.textViewDidChange?(field)
+            }
+        }
+        set("__chatSetInput", chatSetInput)
+
+        let chatOpen: @convention(block) (Double) -> Void = { [weak self] raw in
+            guard let self, let context = self.context else { return }
+            let peerId = PeerId(Int64(raw))
+            let _ = context.account.postbox.transaction { transaction -> EnginePeer? in
+                return transaction.getPeer(peerId).map(EnginePeer.init)
+            }.start(next: { peer in
+                guard let peer else { return }
+                DispatchQueue.main.async {
+                    guard let controller = Self.topViewController() else { return }
+                    var navigation: NavigationController?
+                    var probe: UIViewController? = controller
+                    while let current = probe {
+                        if let found = current as? NavigationController {
+                            navigation = found
+                            break
+                        }
+                        probe = current.parent
+                    }
+                    guard let navigation else { return }
+                    context.sharedContext.navigateToChatController(NavigateToChatControllerParams(
+                        navigationController: navigation,
+                        context: context,
+                        chatLocation: .peer(peer),
+                        forceOpenChat: true
+                    ))
+                }
+            })
+        }
+        set("__chatOpen", chatOpen)
+
+        let chatList: @convention(block) (Double) -> Double = { [weak self] raw in
+            guard let self, let context = self.context else { return 0 }
+            let request = self.newCall(id)
+            let count = max(1, min(200, Int(raw)))
+            let _ = context.engine.messages.chatList(group: .root, count: count).start(next: { list in
+                let items = list.items.prefix(count).map(Self.chatJSON)
+                self.finishCall(id, request, Self.encode(items))
+            })
+            return Double(request)
+        }
+        set("__chatList", chatList)
+
+        let chatSearch: @convention(block) (String, Double) -> Double = { [weak self] query, limit in
+            guard let self, let context = self.context, let peerId = Self.chatController()?.chatLocation.peerId else { return 0 }
+            let request = self.newCall(id)
+            let location = SearchMessagesLocation.peer(peerId: peerId, fromId: nil, tags: nil, reactions: nil, threadId: nil, minDate: nil, maxDate: nil)
+            let _ = context.engine.messages.searchMessages(location: location, query: query, state: nil, centerId: nil, limit: Int32(max(1, min(100, Int(limit))))).start(next: { result in
+                let items = result.0.messages.map(Self.messageJSON)
+                self.finishCall(id, request, Self.encode(items))
+            })
+            return Double(request)
+        }
+        set("__chatSearch", chatSearch)
+
+        let peerGet: @convention(block) (Double) -> Double = { [weak self] raw in
+            guard let self, let context = self.context else { return 0 }
+            let request = self.newCall(id)
+            let _ = context.account.postbox.transaction { transaction -> String in
+                guard let peer = transaction.getPeer(PeerId(Int64(raw))) else { return "null" }
+                return Self.encode(Self.peerJSON(peer))
+            }.start(next: { json in
+                self.finishCall(id, request, json)
+            })
+            return Double(request)
+        }
+        set("__peerGet", peerGet)
+
+        let peerMe: @convention(block) () -> Double = { [weak self] in
+            guard let self, let context = self.context else { return 0 }
+            let request = self.newCall(id)
+            let _ = context.account.postbox.transaction { transaction -> String in
+                guard let peer = transaction.getPeer(context.account.peerId) else { return "null" }
+                return Self.encode(Self.peerJSON(peer))
+            }.start(next: { json in
+                self.finishCall(id, request, json)
+            })
+            return Double(request)
+        }
+        set("__peerMe", peerMe)
+
+        let folders: @convention(block) () -> Double = { [weak self] in
+            guard let self, let context = self.context else { return 0 }
+            let request = self.newCall(id)
+            let _ = (context.engine.peers.updatedChatListFilters()
+            |> take(1)
+            |> deliverOnMainQueue).start(next: { filters in
+                let items: [[String: Any]] = filters.map { filter in
+                    switch filter {
+                    case .allChats:
+                        return ["id": 0, "title": "All", "emoticon": ""]
+                    case let .filter(fid, title, emoticon, _):
+                        return ["id": Int(fid), "title": title.text, "emoticon": emoticon ?? ""]
+                    }
+                }
+                self.finishCall(id, request, Self.encode(items))
+            })
+            return Double(request)
+        }
+        set("__folders", folders)
+
+        let chatSend: @convention(block) (Double, String, Double, Bool) -> Double = { [weak self] rawPeer, text, rawReply, silent in
+            guard let self, let context = self.context else { return 0 }
+            let request = self.newCall(id)
+            let peerId = PeerId(Int64(rawPeer))
+            var attributes: [MessageAttribute] = []
+            if silent {
+                attributes.append(NotificationInfoMessageAttribute(flags: .muted))
+            }
+            var reply: EngineMessageReplySubject?
+            if rawReply > 0 {
+                reply = EngineMessageReplySubject(messageId: MessageId(peerId: peerId, namespace: 0, id: Int32(rawReply)), quote: nil, innerSubject: nil)
+            }
+            let message = EnqueueMessage.message(text: text, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: reply, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+            let _ = enqueueMessages(account: context.account, peerId: peerId, messages: [message]).start(next: { ids in
+                guard let messageId = ids.compactMap({ $0 }).first else {
+                    self.finishCall(id, request, "null")
+                    return
+                }
+                self.finishCall(id, request, Self.encode(["id": messageId.id, "peerId": messageId.peerId.toInt64(), "namespace": messageId.namespace]))
+            })
+            return Double(request)
+        }
+        set("__chatSend", chatSend)
+
+        let chatEdit: @convention(block) (Double, Double, Double, String) -> Double = { [weak self] peer, namespace, message, text in
+            guard let self, let context = self.context else { return 0 }
+            let request = self.newCall(id)
+            let messageId = Self.messageId(peer, namespace, message)
+            let _ = context.engine.messages.requestEditMessage(messageId: messageId, text: text, media: .keep, entities: nil, richText: nil, inlineStickers: [:], webpagePreviewAttribute: nil).start(next: { result in
+                switch result {
+                case let .done(value):
+                    self.finishCall(id, request, Self.encode(["ok": value]))
+                case .progress:
+                    break
+                }
+            })
+            return Double(request)
+        }
+        set("__chatEdit", chatEdit)
+
+        let chatDelete: @convention(block) (Double, [Double]) -> Double = { [weak self] peer, ids in
+            guard let self, let context = self.context else { return 0 }
+            let request = self.newCall(id)
+            let messageIds = ids.map { MessageId(peerId: PeerId(Int64(peer)), namespace: 0, id: Int32($0)) }
+            let _ = context.engine.messages.deleteMessagesInteractively(messageIds: messageIds, type: .forEveryone).start(next: {
+                self.finishCall(id, request, "true")
+            })
+            return Double(request)
+        }
+        set("__chatDelete", chatDelete)
+
+        let chatForward: @convention(block) (Double, [Double], Double) -> Double = { [weak self] source, ids, target in
+            guard let self, let context = self.context else { return 0 }
+            let request = self.newCall(id)
+            let peerId = PeerId(Int64(target))
+            let messages: [EnqueueMessage] = ids.map { id in
+                .forward(source: MessageId(peerId: PeerId(Int64(source)), namespace: 0, id: Int32(id)), threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
+            }
+            let _ = enqueueMessages(account: context.account, peerId: peerId, messages: messages).start(next: { result in
+                self.finishCall(id, request, Self.encode(["count": result.count]))
+            })
+            return Double(request)
+        }
+        set("__chatForward", chatForward)
+
+        let chatPin: @convention(block) (Double, Double, Double, Bool) -> Void = { [weak self] peer, namespace, message, unpin in
+            guard let self, let context = self.context else { return }
+            let peerId = PeerId(Int64(peer))
+            let id = Self.messageId(peer, namespace, message)
+            let update: PinnedMessageUpdate = unpin ? .clear(id: id) : .pin(id: id, silent: false, forThisPeerOnlyIfPossible: true)
+            let _ = context.engine.messages.requestUpdatePinnedMessage(peerId: peerId, update: update).start()
+        }
+        set("__chatPin", chatPin)
+
+        let chatReact: @convention(block) (Double, Double, Double, String, Bool) -> Void = { [weak self] peer, namespace, message, emoji, remove in
+            guard let self, let context = self.context else { return }
+            let id = Self.messageId(peer, namespace, message)
+            if remove {
+                context.engine.messages.setMessageReactions(ids: [id], reactions: [])
+            } else {
+                context.engine.messages.setMessageReactions(ids: [id], reactions: [.builtin(emoji)])
+            }
+        }
+        set("__chatReact", chatReact)
+
+        let notify: @convention(block) (String, String, Double) -> Double = { [weak self] title, body, delay in
+            guard let self else { return 0 }
+            let request = self.newCall(id)
+            let center = UNUserNotificationCenter.current()
+            center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                guard granted else {
+                    self.finishCall(id, request, "false")
+                    return
+                }
+                let content = UNMutableNotificationContent()
+                content.title = title
+                content.body = body
+                content.sound = .default
+                let trigger = delay > 0 ? UNTimeIntervalNotificationTrigger(timeInterval: max(1, delay), repeats: false) : nil
+                let item = UNNotificationRequest(identifier: "blatomatica.\(id).\(request)", content: content, trigger: trigger)
+                center.add(item) { _ in
+                    self.finishCall(id, request, "true")
+                }
+            }
+            return Double(request)
+        }
+        set("__notify", notify)
+
+        let share: @convention(block) (String) -> Void = { text in
+            DispatchQueue.main.async {
+                guard let top = Self.topViewController() else { return }
+                let controller = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+                if let popover = controller.popoverPresentationController {
+                    popover.sourceView = top.view
+                    popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1)
+                }
+                top.present(controller, animated: true)
+            }
+        }
+        set("__share", share)
+
+        let keepAwake: @convention(block) (Bool) -> Void = { [weak self, weak instance] value in
+            guard let self, let instance else { return }
+            instance.awake = value
+            self.refreshIdleTimer()
+        }
+        set("__keepAwake", keepAwake)
+
+        let brightness: @convention(block) () -> Double = {
+            return Double(UIScreen.main.brightness)
+        }
+        set("__brightness", brightness)
+        let setBrightness: @convention(block) (Double) -> Void = { value in
+            DispatchQueue.main.async { UIScreen.main.brightness = CGFloat(max(0, min(1, value))) }
+        }
+        set("__setBrightness", setBrightness)
+
+        let shortcuts: @convention(block) (String) -> Void = { json in
+            let items = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [[String: Any]] ?? []
+            let built: [UIApplicationShortcutItem] = items.compactMap { item in
+                guard let type = item["id"] as? String, let title = item["title"] as? String else { return nil }
+                let icon = (item["symbol"] as? String).map { UIApplicationShortcutIcon(templateImageName: $0) }
+                return UIApplicationShortcutItem(type: "blatomatica." + type, localizedTitle: title, localizedSubtitle: item["subtitle"] as? String, icon: icon)
+            }
+            DispatchQueue.main.async {
+                UIApplication.shared.shortcutItems = built.isEmpty ? nil : built
+            }
+        }
+        set("__shortcuts", shortcuts)
     }
+
+    // MARK: - Events
+
+    private static func jsLiteral(_ text: String) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: [text])) ?? Data("[\"\"]".utf8)
+        let wrapped = String(decoding: data, as: UTF8.self)
+        return String(wrapped.dropFirst().dropLast())
+    }
+
+    private static func keyWindow() -> UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        for scene in scenes where scene.activationState == .foregroundActive {
+            if let window = scene.windows.first(where: { $0.isKeyWindow }) {
+                return window
+            }
+        }
+        return scenes.first?.windows.first(where: { $0.isKeyWindow }) ?? scenes.first?.windows.first
+    }
+
+    private static func topViewController() -> UIViewController? {
+        var controller = self.keyWindow()?.rootViewController
+        while let current = controller {
+            if let presented = current.presentedViewController, !presented.isBeingDismissed {
+                controller = presented
+                continue
+            }
+            if let navigation = current as? UINavigationController, let visible = navigation.visibleViewController {
+                controller = visible
+                continue
+            }
+            if let tabs = current as? UITabBarController, let selected = tabs.selectedViewController {
+                controller = selected
+                continue
+            }
+            break
+        }
+        return controller
+    }
+
+    private static func chatController() -> ChatController? {
+        return self.topViewController() as? ChatController
+    }
+
+    private static func inputField(in view: UIView) -> UITextView? {
+        if let field = view as? UITextView, field.isEditable, field.window != nil, field.bounds.width > 60.0 {
+            return field
+        }
+        for subview in view.subviews {
+            if let found = self.inputField(in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    private func emit(_ name: String, _ payload: [String: Any] = [:]) {
+        guard self.eventSubscribers > 0 else { return }
+        let data = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data("{}".utf8)
+        let json = String(decoding: data, as: UTF8.self)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            for (id, instance) in self.instances {
+                guard instance.running, (instance.events[name] ?? 0) > 0 else { continue }
+                instance.calling = true
+                _ = instance.js.evaluateScript("__eventEmit(\(Self.jsLiteral(name)), \(Self.jsLiteral(json)))")
+                instance.calling = false
+                if let pending = instance.pendingFault {
+                    instance.pendingFault = nil
+                    self.fault(id, pending)
+                }
+            }
+        }
+    }
+
+    private func updatePolling() {
+        self.eventSubscribers = self.instances.values.reduce(0) { $0 + $1.events.values.reduce(0, +) }
+        if self.eventSubscribers > 0 {
+            if self.pollTimer == nil {
+                let timer = Foundation.Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true, block: { [weak self] _ in
+                    self?.tick()
+                })
+                RunLoop.main.add(timer, forMode: .common)
+                self.pollTimer = timer
+                self.tick()
+            }
+        } else {
+            self.pollTimer?.invalidate()
+            self.pollTimer = nil
+            self.lastChatPeer = nil
+            self.lastTop.removeAll()
+        }
+    }
+
+    private var tickCount = 0
+
+    private func tick() {
+        self.tickCount += 1
+        let peerId = Self.chatController()?.chatLocation.peerId?.toInt64()
+        if peerId != self.lastChatPeer {
+            if self.lastChatPeer != nil {
+                self.emit("chatClose")
+            }
+            self.lastChatPeer = peerId
+            if let peerId {
+                self.emit("chatOpen", ["peerId": peerId])
+            }
+        }
+        guard self.tickCount % 2 == 0, let context = self.context else { return }
+        if self.instances.values.contains(where: { ($0.events["message"] ?? 0) > 0 }) {
+            self.pollMessages(context)
+        }
+    }
+
+    private func pollMessages(_ context: AccountContext) {
+        let _ = context.engine.messages.chatList(group: .root, count: 40).start(next: { [weak self] list in
+            guard let self else { return }
+            var seen: [Int64: Int32] = [:]
+            for item in list.items {
+                guard let message = item.messages.first else { continue }
+                let peerId = item.id.toInt64()
+                seen[peerId] = message.timestamp
+                if self.lastTop[peerId] != message.timestamp {
+                    let previous = self.lastTop[peerId]
+                    self.lastTop[peerId] = message.timestamp
+                    guard previous != nil else { continue }
+                    let peer = item.renderedPeer.chatMainPeer ?? item.renderedPeer.peer
+                    let media = message.media.first.map { String(describing: type(of: $0)) } ?? ""
+                    self.emit("message", [
+                        "peerId": peerId,
+                        "peerTitle": peer?.debugDisplayTitle ?? "",
+                        "messageId": message.id.id,
+                        "namespace": message.id.namespace,
+                        "text": message.text,
+                        "authorId": message.author?.id.toInt64() ?? 0,
+                        "timestamp": Int(message.timestamp),
+                        "outgoing": message.flags.contains(.Outgoing),
+                        "media": media,
+                        "threadId": message.threadId ?? 0,
+                    ])
+                }
+            }
+            self.lastTop = seen
+        })
+    }
+
+    private func refreshIdleTimer() {
+        let wanted = self.instances.values.contains { $0.awake }
+        UIApplication.shared.isIdleTimerDisabled = wanted
+    }
+
+    // MARK: - Async calls
+
+    private func newCall(_ script: String) -> Int {
+        self.nextCall += 1
+        return self.nextCall
+    }
+
+    private func finishCall(_ script: String, _ id: Int, _ json: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.callResults[id] = json
+            guard let instance = self.instances[script], instance.running else {
+                self.callResults.removeValue(forKey: id)
+                return
+            }
+            instance.calling = true
+            _ = instance.js.evaluateScript("__callDone(\(id))")
+            instance.calling = false
+            if let pending = instance.pendingFault {
+                instance.pendingFault = nil
+                self.fault(script, pending)
+            }
+            self.callResults.removeValue(forKey: id)
+        }
+    }
+
+    private static func encode(_ object: Any) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data("null".utf8)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func messageJSON(_ message: EngineMessage) -> [String: Any] {
+        return [
+            "id": message.id.id,
+            "peerId": message.id.peerId.toInt64(),
+            "namespace": message.id.namespace,
+            "text": message.text,
+            "authorId": message.author?.id.toInt64() ?? 0,
+            "authorTitle": message.author?.debugDisplayTitle ?? "",
+            "timestamp": Int(message.timestamp),
+            "outgoing": message.flags.contains(.Outgoing),
+            "threadId": message.threadId ?? 0,
+            "media": message.media.first.map { String(describing: type(of: $0)) } ?? "",
+        ]
+    }
+
+    private static func messageJSON(_ message: Message) -> [String: Any] {
+        return [
+            "id": message.id.id,
+            "peerId": message.id.peerId.toInt64(),
+            "namespace": message.id.namespace,
+            "text": message.text,
+            "authorId": message.author?.id.toInt64() ?? 0,
+            "authorTitle": message.author.map { EnginePeer($0).debugDisplayTitle } ?? "",
+            "timestamp": Int(message.timestamp),
+            "outgoing": message.flags.contains(.Outgoing),
+            "threadId": message.threadId ?? 0,
+            "media": message.media.first.map { String(describing: type(of: $0)) } ?? "",
+        ]
+    }
+
+    private static func chatJSON(_ item: EngineChatList.Item) -> [String: Any] {
+        let peer = item.renderedPeer.chatMainPeer ?? item.renderedPeer.peer
+        var kind = "chat"
+        if let peer {
+            switch peer {
+            case let .user(user): kind = user.botInfo != nil ? "bot" : "user"
+            case .legacyGroup: kind = "group"
+            case let .channel(channel): kind = { if case .group = channel.info { return "supergroup" } else { return "channel" } }()
+            case .community: kind = "community"
+            case .secretChat: kind = "secret"
+            }
+        }
+        let pinned: Bool
+        if case let .chatList(index) = item.index {
+            pinned = index.pinningIndex != nil
+        } else {
+            pinned = false
+        }
+        return [
+            "id": item.id.toInt64(),
+            "title": peer?.debugDisplayTitle ?? "",
+            "username": peer?.addressName ?? "",
+            "kind": kind,
+            "unread": Int(item.readCounters?.count ?? 0),
+            "markedUnread": item.readCounters?.markedUnread ?? false,
+            "muted": item.isMuted,
+            "pinned": pinned,
+            "topMessage": item.messages.first?.text ?? "",
+            "timestamp": Int(item.messages.first?.timestamp ?? 0),
+        ]
+    }
+
+    private static func peerJSON(_ peer: Peer) -> [String: Any] {
+        let engine = EnginePeer(peer)
+        var kind = "chat"
+        switch engine {
+        case let .user(user): kind = user.botInfo != nil ? "bot" : "user"
+        case .legacyGroup: kind = "group"
+        case let .channel(channel): kind = { if case .group = channel.info { return "supergroup" } else { return "channel" } }()
+        case .community: kind = "community"
+        case .secretChat: kind = "secret"
+        }
+        var phone = ""
+        if case let .user(user) = engine, let value = user.phone {
+            phone = value
+        }
+        return [
+            "id": peer.id.toInt64(),
+            "title": engine.debugDisplayTitle,
+            "username": engine.addressName ?? "",
+            "phone": phone,
+            "kind": kind,
+            "isVerified": engine.isVerified,
+            "isPremium": engine.isPremium,
+        ]
+    }
+
+    private static func messageId(_ peer: Double, _ namespace: Double, _ id: Double) -> MessageId {
+        return MessageId(peerId: PeerId(Int64(peer)), namespace: Int32(namespace), id: Int32(id))
+    }
+
+    // MARK: - Natives
 
     private static func storageKey(_ id: String, _ key: String) -> String {
         return "blatomatica.script." + id + "." + key
@@ -898,6 +1514,7 @@ globalThis.console = { log: __console('info'), info: __console('info'), debug: _
 
 const __fetches = Object.create(null);
 globalThis.fetch = (url, options) => new Promise((resolve, reject) => {
+    globalThis.__statsFetches = (globalThis.__statsFetches || 0) + 1;
     const id = __fetch(String(url));
     if (!id) return reject(new Error('Not an HTTP URL'));
     __fetches[id] = { resolve, reject };
@@ -921,9 +1538,98 @@ function __need(grant) {
     throw error;
 }
 
+const __calls = Object.create(null);
+function __call(native, ...args) {
+    return new Promise((resolve, reject) => {
+        const id = native(...args);
+        if (!id) return reject(new Error('call-failed'));
+        __calls[id] = { resolve, reject };
+    });
+}
+function __callDone(id) {
+    const entry = __calls[id];
+    if (!entry) return;
+    delete __calls[id];
+    try {
+        entry.resolve(JSON.parse(__callResult(id) || 'null'));
+    } catch (error) {
+        entry.reject(error);
+    }
+}
+
+const __events = Object.create(null);
+function __eventEmit(name, json) {
+    let payload = {};
+    try { payload = JSON.parse(json); } catch (error) { payload = {}; }
+    globalThis.__statsEvents = (globalThis.__statsEvents || 0) + 1;
+    for (const handler of (__events[name] || []).slice()) {
+        try { handler(payload); } catch (error) { __log('fault', String(error && error.stack || error)); }
+    }
+}
+
+const __schedules = Object.create(null);
+let __nextSchedule = 1;
+const __schedulePrefix = 'blatomatica.schedule.';
+function __scheduleWrite() {
+    __storageSet(__schedulePrefix + 'list', JSON.stringify(Object.keys(__schedules).map(key => ({
+        key, due: __schedules[key].due, every: __schedules[key].every, ms: __schedules[key].ms, source: __schedules[key].source,
+    }))));
+}
+function __scheduleArm(key) {
+    const item = __schedules[key];
+    if (!item) return;
+    clearTimeout(item.timer);
+    item.timer = setTimeout(() => __scheduleFire(key), Math.max(0, item.due - Date.now()));
+}
+function __scheduleFire(key) {
+    const item = __schedules[key];
+    if (!item) return;
+    if (item.every) {
+        item.due = Date.now() + item.ms;
+        __scheduleArm(key);
+    } else {
+        delete __schedules[key];
+    }
+    __scheduleWrite();
+    try {
+        const fn = eval('(' + item.source + ')');
+        if (typeof fn === 'function') fn();
+    } catch (error) {
+        __log('fault', String(error && error.stack || error));
+    }
+}
+function __scheduleAdd(ms, fn, key, every) {
+    const id = key ? String(key) : 's' + (__nextSchedule++);
+    if (__schedules[id]) clearTimeout(__schedules[id].timer);
+    __schedules[id] = { due: Date.now() + Math.max(every ? 1000 : 0, Number(ms) || 0), every: !!every, ms: Math.max(1000, Number(ms) || 0), source: String(fn) };
+    __scheduleWrite();
+    __scheduleArm(id);
+    return { key: id, dispose: () => __scheduleClear(id) };
+}
+function __scheduleClear(key) {
+    const item = __schedules[String(key)];
+    if (!item) return;
+    clearTimeout(item.timer);
+    delete __schedules[String(key)];
+    __scheduleWrite();
+}
+function __scheduleRestore() {
+    let list = [];
+    try { list = JSON.parse(__storageGet(__schedulePrefix + 'list') || '[]'); } catch (error) { list = []; }
+    for (const saved of list) {
+        if (!saved || !saved.key || !saved.source) continue;
+        const ms = Math.max(1000, Number(saved.ms) || 1000);
+        const every = !!saved.every;
+        let due = Number(saved.due) || Date.now();
+        if (due <= Date.now()) due = every ? Date.now() + ms : Date.now();
+        __schedules[String(saved.key)] = { due, every, ms, source: String(saved.source) };
+        __scheduleArm(String(saved.key));
+    }
+}
+setTimeout(__scheduleRestore, 0);
+
 const tg = {
-    log: (...parts) => __log('info', parts.map(String).join(' ')),
-    storage: {
+    log: (...parts) => __log('info', parts.map(String).join(' ')),    storage: {
         get: key => { const value = __storageGet(String(key)); return value === null ? undefined : value; },
         set: (key, value) => __storageSet(String(key), typeof value === 'string' ? value : JSON.stringify(value)),
         remove: key => __storageRemove(String(key)),
@@ -948,6 +1654,65 @@ const tg = {
         storiesHidden: () => { __need('ui'); return __chatListStoriesHidden(); },
         setStoriesHidden: hidden => { __need('ui'); __chatListStories(!!hidden); },
     },
+    events: {
+        on: (name, fn) => {
+            __need('chat');
+            name = String(name);
+            if (typeof fn !== 'function') return { dispose() {} };
+            (__events[name] || (__events[name] = [])).push(fn);
+            __eventOn(name);
+            let active = true;
+            return {
+                dispose: () => {
+                    if (!active) return;
+                    active = false;
+                    const list = __events[name] || [];
+                    const index = list.indexOf(fn);
+                    if (index >= 0) list.splice(index, 1);
+                    __eventOff(name);
+                },
+            };
+        },
+        once: (name, fn) => {
+            const handle = tg.events.on(name, payload => { handle.dispose(); fn(payload); });
+            return handle;
+        },
+    },
+    chat: {
+        current: () => { __need('chat'); try { return JSON.parse(__chatCurrent()); } catch (error) { return null; } },
+        open: peerId => { __need('chat'); __chatOpen(Number(peerId)); },
+        input: () => { __need('chat'); return __chatInput(); },
+        setInput: text => { __need('chat'); __chatSetInput(String(text)); },
+        list: (count = 50) => { __need('chat'); return __call(__chatList, Number(count)); },
+        search: (query, limit = 30) => { __need('chat'); return __call(__chatSearch, String(query), Number(limit)); },
+        send: (peerId, text, options = {}) => {
+            __need('chat');
+            return __call(__chatSend, Number(peerId), String(text), Number(options.replyTo || 0), !!options.silent);
+        },
+        reply: (peerId, messageId, text, options = {}) => {
+            __need('chat');
+            return __call(__chatSend, Number(peerId), String(text), Number(messageId), !!options.silent);
+        },
+        edit: (peerId, messageId, text) => {
+            __need('chat');
+            return __call(__chatEdit, Number(peerId), 0, Number(messageId), String(text));
+        },
+        delete: (peerId, messageIds) => {
+            __need('chat');
+            return __call(__chatDelete, Number(peerId), (messageIds || []).map(Number));
+        },
+        forward: (sourcePeerId, messageIds, targetPeerId) => {
+            __need('chat');
+            return __call(__chatForward, Number(sourcePeerId), (messageIds || []).map(Number), Number(targetPeerId));
+        },
+        pin: (peerId, messageId, unpin = false) => { __need('chat'); __chatPin(Number(peerId), 0, Number(messageId), !!unpin); },
+        react: (peerId, messageId, emoji) => { __need('chat'); __chatReact(Number(peerId), 0, Number(messageId), String(emoji || ''), !emoji); },
+    },
+    peers: {
+        get: peerId => { __need('chat'); return __call(__peerGet, Number(peerId)); },
+        me: () => { __need('chat'); return __call(__peerMe); },
+        folders: () => { __need('chat'); return __call(__folders); },
+    },
     options: {        get: key => { __need('options'); const value = __optionsGet(String(key)); return value === null ? undefined : { value }; },
         set: (key, value) => { __need('options'); __optionsSet(String(key), String(value)); },
         keys: () => { __need('options'); return __optionsKeys(); },
@@ -963,6 +1728,12 @@ const tg = {
         battery: () => { __need('system'); try { return JSON.parse(__battery()); } catch (error) { return { level: 1, state: 'unknown', low: false }; } },
         memory: () => { __need('system'); try { return JSON.parse(__memory()); } catch (error) { return { used: 0, total: 0 }; } },
         open: url => { __need('system'); __openURL(String(url)); },
+        notify: (title, body, delay) => { __need('system'); return __call(__notify, String(title || ''), String(body || ''), Number(delay || 0)); },
+        share: text => { __need('system'); __share(String(text)); },
+        keepAwake: value => { __need('system'); __keepAwake(!!value); },
+        brightness: () => { __need('system'); return __brightness(); },
+        setBrightness: value => { __need('system'); __setBrightness(Number(value)); },
+        shortcuts: list => { __need('system'); __shortcuts(JSON.stringify(list || [])); },
     },
     app: {
         window: { setTitle: () => {}, getTitle: () => '' },
@@ -1078,10 +1849,28 @@ const tg = {
             texts: () => { __need('ui'); return json(__uiTexts(), []); },
             animate: (handle, options, ms) => { __need('ui'); __uiAnimate(handle, options || {}, Number(ms === undefined ? 250 : ms) / 1000); },
             attach: () => { __need('ui'); __uiAttach(); },
+            toast: (text, ms) => { __need('ui'); __uiToast(String(text), Number(ms === undefined ? 1800 : ms)); },
+            query: name => { __need('ui'); globalThis.__statsFinds = (globalThis.__statsFinds || 0) + 1; return Array.from(__uiFind({ id: String(name) })); },
+            watch: (query, callback, interval) => {
+                __need('ui');
+                let handle = 0;
+                let seen = '';
+                const poll = () => {
+                    const list = Array.from(typeof query === 'string' ? ui.query(query) : __uiFind(query || {}));
+                    const signature = list.join(',');
+                    if (signature !== seen) {
+                        seen = signature;
+                        callback(list);
+                    }
+                };
+                poll();
+                handle = setInterval(poll, Number(interval) || 800);
+                return { dispose: () => clearInterval(handle) };
+            },
 
             // Live app views.
-            find: query => { __need('ui'); return __uiFind(query || {}); },
-            findOne: query => { __need('ui'); const list = __uiFind(query || {}); return list.length ? list[0] : 0; },
+            find: query => { __need('ui'); globalThis.__statsFinds = (globalThis.__statsFinds || 0) + 1; return __uiFind(query || {}); },
+            findOne: query => { __need('ui'); globalThis.__statsFinds = (globalThis.__statsFinds || 0) + 1; const list = __uiFind(query || {}); return list.length ? list[0] : 0; },
             waitFor: (query, timeout) => new Promise(resolve => {
                 __need('ui');
                 const started = Date.now();
@@ -1121,7 +1910,17 @@ const tg = {
     registerQuickAction: () => ({ dispose() {} }),
     registerButton: () => ({ dispose() {} }),
     registerShortcut: () => ({ dispose() {} }),
-    schedule: () => ({ dispose() {} }),
+    schedule: {
+        after: (ms, fn, key) => __scheduleAdd(ms, fn, key, false),
+        every: (ms, fn, key) => __scheduleAdd(ms, fn, key, true),
+        clear: key => __scheduleClear(key),
+        list: () => Object.keys(__schedules).map(key => ({ key, due: __schedules[key].due, every: __schedules[key].every })),
+    },
+    stats: () => ({
+        events: globalThis.__statsEvents || 0,
+        finds: globalThis.__statsFinds || 0,
+        fetches: globalThis.__statsFetches || 0,
+    }),
 };
 globalThis.tg = tg;
 globalThis.defineScript = definition => { globalThis.__definition = definition; return definition; };

@@ -20,8 +20,9 @@ tabbar_component="$src/submodules/TelegramUI/Components/TabBarComponent/Sources/
 chat_list_bar="$src/submodules/TelegramUI/Components/ChatListHeaderComponent/Sources/ChatListNavigationBar.swift"
 chat_list_header="$src/submodules/TelegramUI/Components/ChatListHeaderComponent/Sources/ChatListHeaderComponent.swift"
 chat_list_controller="$src/submodules/ChatListUI/Sources/ChatListController.swift"
+app_delegate="$src/submodules/TelegramUI/Sources/AppDelegate.swift"
 
-for f in "$settings_build" "$root_controller" "$postbox_allowlist" "$postbox_importers" "$info_plist" "$info_bazel_plist" "$telegram_build" "$tabbar_component" "$chat_list_bar" "$chat_list_header" "$chat_list_controller"; do
+for f in "$settings_build" "$root_controller" "$postbox_allowlist" "$postbox_importers" "$info_plist" "$info_bazel_plist" "$telegram_build" "$tabbar_component" "$chat_list_bar" "$chat_list_header" "$chat_list_controller" "$app_delegate"; do
   [ -f "$f" ] || { echo "missing file: $f" >&2; exit 1; }
 done
 for f in ExtensionStore.swift ExtensionRuntime.swift ExtensionManager.swift ExtensionsController.swift ExtensionUI.swift; do
@@ -57,6 +58,26 @@ for icon in IconGhost IconExtensions; do
 JSON
 done
 
+python3 - "$app_delegate" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+anchor = "    func handleShortcutItem(_ shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {\n"
+inject = anchor + """        NotificationCenter.default.post(name: Notification.Name("blatomatica.shortcut"), object: shortcutItem.type)
+        if ApplicationShortcutItemType(rawValue: shortcutItem.type) == nil {
+            completionHandler(true)
+            return
+        }
+"""
+if "blatomatica.shortcut" not in text:
+    if anchor not in text:
+        raise SystemExit("AppDelegate shortcut anchor not found")
+    text = text.replace(anchor, inject, 1)
+    path.write_text(text, encoding="utf-8")
+PY
+
 python3 - "$settings_build" <<'PY'
 import pathlib
 import sys
@@ -74,6 +95,8 @@ if "JavaScriptCore" not in text:
     text = text.replace(anchor, anchor + """    linkopts = [
         "-framework",
         "JavaScriptCore",
+        "-framework",
+        "UserNotifications",
     ],
 """, 1)
 path.write_text(text, encoding="utf-8")

@@ -72,9 +72,9 @@ final class ExtensionStore {
         } else {
             self.state = State()
         }
-        if !self.state.seeded || (self.state.samples ?? 0) < 2 {
+        if !self.state.seeded || (self.state.samples ?? 0) < 3 {
             self.state.seeded = true
-            self.state.samples = 2
+            self.state.samples = 3
             self.seedSamples()
             self.save()
         }
@@ -1207,6 +1207,132 @@ export default defineScript({
       clearInterval(timer);
       tg.ui.clear();
     };
+  },
+});
+"""#),
+            ("Chat Tools.js", #"""
+// name: Chat Tools
+export default defineScript({
+  name: 'Chat Tools',
+  version: '1.0.0',
+  grants: ['ui', 'chat'],
+  setup(tg) {
+    const panel = tg.ui.panel({ title: 'Чат', zone: 'top-right', width: 260 });
+    const state = tg.ui.caption('Открой чат');
+    const template = tg.ui.field('', { placeholder: 'Текст ответа' });
+    const send = tg.ui.button('Отправить', {
+      onTap: async () => {
+        const chat = tg.chat.current();
+        const text = tg.ui.value(template) || tg.storage.get('template') || '';
+        if (!chat || !text) return tg.ui.toast('Открой чат и введи текст');
+        tg.storage.set('template', text);
+        const result = await tg.chat.send(chat.peerId, text, { replyTo: tg.storage.get('reply') || 0 });
+        tg.ui.toast(result ? 'Отправлено' : 'Не вышло');
+      },
+    });
+    const copy = tg.ui.button('Копировать ввод', {
+      onTap: () => {
+        const text = tg.chat.input();
+        tg.system.clipboard.set(text);
+        tg.ui.toast(text ? 'Скопировано' : 'Поле пусто');
+      },
+    });
+    const draft = tg.ui.button('Вставить шаблон', {
+      onTap: () => {
+        const text = tg.storage.get('template');
+        if (text) tg.chat.setInput(text);
+      },
+    });
+    const refresh = () => {
+      const chat = tg.chat.current();
+      tg.ui.set(state, { text: chat ? 'peer ' + chat.peerId : 'Открой чат', color: chat ? 'accent' : 'secondary' });
+    };
+    const open = tg.events.on('chatOpen', refresh);
+    const close = tg.events.on('chatClose', refresh);
+    refresh();
+    tg.ui.add(panel, state, draft, template, send, copy);
+    return () => {
+      open.dispose();
+      close.dispose();
+      tg.ui.clear();
+    };
+  },
+});
+"""#),
+            ("Auto Reply.js", #"""
+// name: Auto Reply
+export default defineScript({
+  name: 'Auto Reply',
+  version: '1.0.0',
+  grants: ['ui', 'chat', 'system'],
+  setup(tg) {
+    const panel = tg.ui.panel({ title: 'Автоответ', zone: 'bottom', width: 280 });
+    const enabled = tg.ui.toggle('Включен', { value: tg.storage.get('on') === '1' });
+    const text = tg.ui.field(tg.storage.get('text') || 'Сейчас не могу ответить, напишу позже.', { placeholder: 'Текст ответа' });
+    const onlyNew = tg.ui.checkbox('Только личные', { value: tg.storage.get('direct') !== '0' });
+    const status = tg.ui.caption('Жду сообщений');
+    const last = {};
+    const save = () => {
+      tg.storage.set('text', tg.ui.value(text) || '');
+      tg.storage.set('direct', tg.ui.value(onlyNew) ? '1' : '0');
+    };
+    tg.ui.on(text, 'submit', save);
+    tg.ui.on(onlyNew, 'change', save);
+    const sub = tg.events.on('message', async m => {
+      if (!tg.ui.value(enabled) || m.outgoing || !m.text) return;
+      if (tg.ui.value(onlyNew) && m.peerId < 0) return;
+      const now = Date.now();
+      if (last[m.peerId] && now - last[m.peerId] < 60000) return;
+      last[m.peerId] = now;
+      const body = (tg.ui.value(text) || tg.storage.get('text') || '').replace('{text}', m.text);
+      if (!body) return;
+      const result = await tg.chat.send(m.peerId, body);
+      tg.ui.set(status, { text: result ? 'Ответил: ' + m.peerTitle : 'Не смог ответить', color: result ? 'accent' : 'danger' });
+    });
+    tg.ui.add(panel, enabled, onlyNew, text, tg.ui.caption('{text} подставит входящее.'), status);
+    return () => {
+      sub.dispose();
+      tg.ui.clear();
+    };
+  },
+});
+"""#),
+            ("Quick Note.js", #"""
+// name: Quick Note
+export default defineScript({
+  name: 'Quick Note',
+  version: '1.0.0',
+  grants: ['ui', 'chat', 'system', 'fs'],
+  setup(tg) {
+    const panel = tg.ui.panel({ title: 'Заметки', zone: 'top-left', width: 240 });
+    const view = tg.ui.caption('Пусто');
+    const count = tg.ui.caption('0');
+    const field = tg.ui.field('', { placeholder: 'Своя заметка' });
+    const add = tg.ui.button('Сохранить', {
+      onTap: () => {
+        const chat = tg.chat.current();
+        const text = tg.ui.value(field) || tg.chat.input() || tg.system.clipboard.get();
+        if (!text) return tg.ui.toast('Нет текста');
+        const day = new Date().toISOString().slice(0, 10);
+        const path = 'notes/' + day + '.txt';
+        const old = tg.fs.read(path) || '';
+        const line = new Date().toLocaleTimeString() + (chat ? ' peer ' + chat.peerId : '') + ': ' + text + '\n';
+        tg.fs.write(path, old + line);
+        tg.ui.toast('Заметка сохранена');
+        refresh();
+      },
+    });
+    function refresh() {
+      const files = tg.fs.list('notes');
+      tg.ui.set(count, { text: files.length + ' дн.' });
+      const day = new Date().toISOString().slice(0, 10);
+      const lines = (tg.fs.read('notes/' + day + '.txt') || '').trim().split('\n').slice(-6);
+      tg.ui.set(view, { text: lines.join('\n') || 'Пусто' });
+    }
+    const timer = setInterval(refresh, 5000);
+    refresh();
+    tg.ui.add(panel, count, view, tg.ui.divider(), field, add);
+    return () => { clearInterval(timer); tg.ui.clear(); };
   },
 });
 """#)
