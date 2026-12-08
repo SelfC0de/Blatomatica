@@ -127,6 +127,28 @@ tg.ui.tap(first); tg.ui.setFrame(items[0], { x: 0, y: 100 });
 `find` ищет по классу UIKit, `accessibilityIdentifier` или тексту. `tg.ui.attach()` перевешивает слой,
 если приложение перестроило окно.
 
+Соседние элементы: `tg.ui.parent(handle)` — родитель найденной вьюхи, `tg.ui.texts()` — видимые тексты
+экрана, `tg.ui.bgColor(handle)` — текущий фон вьюхи.
+
+## Система
+
+Нужен грант `system`.
+
+```js
+tg.system.sound('done');                 // done / alert / tick / start
+tg.system.vibrate();
+tg.system.clipboard.set('текст'); tg.system.clipboard.get();
+tg.system.battery();                     // { level, state, low }
+tg.system.memory();                      // { used, total } в байтах
+tg.system.open('https://telegram.org');
+```
+
+## Готовые скрипты
+
+В папке скриптов лежат `Utility`, `Calculator`, `No ADS`, `TabVar Switcher`, `Export Database` и `Battery`.
+Это рабочие примеры: таймер и секундомер, калькулятор, чистка рекламы и историй, перекраска панели,
+сбор контактов из чата и монитор батареи.
+
 ## Ошибки
 
 | Что видно | Причина |

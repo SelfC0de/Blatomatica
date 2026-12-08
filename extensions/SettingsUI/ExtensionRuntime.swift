@@ -1,3 +1,4 @@
+import AudioToolbox
 import Foundation
 import JavaScriptCore
 import TelegramCore
@@ -507,6 +508,18 @@ return __module.exports;
             ExtensionUIHost.shared.describe(script: id, handle: Int(raw))
         }
         set("__uiDescribe", uiDescribe)
+        let uiParent: @convention(block) (Double) -> Double = { raw in
+            Double(ExtensionUIHost.shared.parent(script: id, handle: Int(raw)))
+        }
+        set("__uiParent", uiParent)
+        let uiTexts: @convention(block) () -> String = {
+            ExtensionUIHost.shared.visibleTexts()
+        }
+        set("__uiTexts", uiTexts)
+        let uiBg: @convention(block) (Double) -> String = { raw in
+            ExtensionUIHost.shared.backgroundColor(script: id, handle: Int(raw))
+        }
+        set("__uiBg", uiBg)
         let uiFrame: @convention(block) (Double) -> String = { raw in
             ExtensionUIHost.shared.frameInfo(script: id, handle: Int(raw))
         }
@@ -656,6 +669,60 @@ return __module.exports;
             return self?.fetchResults[String(Int(raw))]?.error ?? ""
         }
         set("__fetchError", fetchError)
+
+        let systemSound: @convention(block) (String) -> Void = { name in
+            let ids: [String: SystemSoundID] = ["done": 1057, "alert": 1005, "tick": 1104, "start": 1113]
+            AudioServicesPlaySystemSound(ids[name] ?? 1057)
+        }
+        set("__systemSound", systemSound)
+        let systemVibrate: @convention(block) () -> Void = {
+            AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+        }
+        set("__systemVibrate", systemVibrate)
+        let clipboardGet: @convention(block) () -> String = {
+            UIPasteboard.general.string ?? ""
+        }
+        set("__clipboardGet", clipboardGet)
+        let clipboardSet: @convention(block) (String) -> Void = { text in
+            UIPasteboard.general.string = text
+        }
+        set("__clipboardSet", clipboardSet)
+        let battery: @convention(block) () -> String = {
+            let device = UIDevice.current
+            if !device.isBatteryMonitoringEnabled {
+                device.isBatteryMonitoringEnabled = true
+            }
+            let state: String
+            switch device.batteryState {
+            case .charging: state = "charging"
+            case .full: state = "full"
+            case .unplugged: state = "unplugged"
+            default: state = "unknown"
+            }
+            let level = device.batteryLevel < 0 ? 1.0 : Double(device.batteryLevel)
+            let low = ProcessInfo.processInfo.isLowPowerModeEnabled
+            return "{\"level\":\(level),\"state\":\"\(state)\",\"low\":\(low)}"
+        }
+        set("__battery", battery)
+        let memory: @convention(block) () -> String = {
+            var info = mach_task_basic_info()
+            var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
+            let result = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                    task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+                }
+            }
+            let used = result == KERN_SUCCESS ? Double(info.resident_size) : 0
+            let total = Double(ProcessInfo.processInfo.physicalMemory)
+            return "{\"used\":\(used),\"total\":\(total)}"
+        }
+        set("__memory", memory)
+        let openURL: @convention(block) (String) -> Void = { text in
+            if let url = URL(string: text) {
+                UIApplication.shared.open(url)
+            }
+        }
+        set("__openURL", openURL)
     }
 
     private static func storageKey(_ id: String, _ key: String) -> String {
@@ -885,6 +952,17 @@ const tg = {
         keys: () => { __need('options'); return __optionsKeys(); },
         onChange: () => ({ dispose() {} }),
     },
+    system: {
+        sound: name => { __need('system'); __systemSound(String(name || 'done')); },
+        vibrate: () => { __need('system'); __systemVibrate(); },
+        clipboard: {
+            get: () => { __need('system'); return __clipboardGet(); },
+            set: text => { __need('system'); __clipboardSet(String(text)); },
+        },
+        battery: () => { __need('system'); try { return JSON.parse(__battery()); } catch (error) { return { level: 1, state: 'unknown', low: false }; } },
+        memory: () => { __need('system'); try { return JSON.parse(__memory()); } catch (error) { return { used: 0, total: 0 }; } },
+        open: url => { __need('system'); __openURL(String(url)); },
+    },
     app: {
         window: { setTitle: () => {}, getTitle: () => '' },
         get version() { return 'Blatomatica iOS'; },
@@ -989,11 +1067,14 @@ const tg = {
             textOf: (handle, value) => { __need('ui'); __uiText(handle, String(value)); },
             text: (a, b) => (typeof a === 'number' && (typeof b === 'string' || typeof b === 'number')) ? ui.textOf(a, b) : make('label', a, b),
             background: (handle, value) => { __need('ui'); __uiBackground(handle, value === undefined || value === null ? null : String(value)); },
+            bgColor: handle => { __need('ui'); return __uiBg(handle); },
             tap: handle => { __need('ui'); __uiTap(handle); },
             setFrame: (handle, rect) => { __need('ui'); __uiSetFrame(handle, rect || {}); },
             frame: handle => { __need('ui'); return json(__uiFrame(handle), { x: 0, y: 0, width: 0, height: 0 }); },
             measure: handle => { __need('ui'); return json(__uiMeasure(handle), { width: 0, height: 0 }); },
             describe: handle => { __need('ui'); return __uiDescribe(handle); },
+            parent: handle => { __need('ui'); return __uiParent(handle); },
+            texts: () => { __need('ui'); return json(__uiTexts(), []); },
             animate: (handle, options, ms) => { __need('ui'); __uiAnimate(handle, options || {}, Number(ms === undefined ? 250 : ms) / 1000); },
             attach: () => { __need('ui'); __uiAttach(); },
 

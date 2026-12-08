@@ -1142,6 +1142,43 @@ final class ExtensionUIHost: NSObject {
         return node.handle
     }
 
+    func parent(script: String, handle: Int) -> Int {
+        guard let node = self.nodes[handle], node.script == script, let superview = self.target(node).superview, superview !== self.container else {
+            return 0
+        }
+        return self.adopt(superview, script: script, js: node.js)
+    }
+
+    /// Visible strings from the app under our overlay, for scripts that need to scrape the open screen.
+    func visibleTexts() -> String {
+        guard let window = Self.keyWindow(), let root = window.rootViewController?.view else { return "[]" }
+        var seen = Set<String>()
+        var out: [String] = []
+        func walk(_ view: UIView) {
+            if out.count >= 500 { return }
+            if view is ExtensionUISceneView || view === self.container || view.isHidden || view.alpha < 0.05 { return }
+            var text: String?
+            if let label = view as? UILabel {
+                text = label.text
+            } else if let field = view as? UITextField {
+                text = field.text
+            } else if let textView = view as? UITextView {
+                text = textView.text
+            } else if view.subviews.isEmpty {
+                text = view.accessibilityLabel
+            }
+            if let value = text?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty, seen.insert(value).inserted {
+                out.append(String(value.prefix(2000)))
+            }
+            for sub in view.subviews {
+                walk(sub)
+            }
+        }
+        walk(root)
+        let data = (try? JSONSerialization.data(withJSONObject: out)) ?? Data("[]".utf8)
+        return String(decoding: data, as: UTF8.self)
+    }
+
     func describe(script: String, handle: Int) -> String {
         guard let node = self.nodes[handle], node.script == script else { return "" }
         let view = self.target(node)
@@ -1202,6 +1239,13 @@ final class ExtensionUIHost: NSObject {
         } else {
             self.target(node).backgroundColor = color.flatMap { Self.color($0) }
         }
+    }
+
+    func backgroundColor(script: String, handle: Int) -> String {
+        guard let node = self.nodes[handle], node.script == script, let color = self.target(node).backgroundColor else { return "" }
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard color.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return "" }
+        return String(format: "#%02X%02X%02X%02X", Int(red * 255), Int(green * 255), Int(blue * 255), Int(alpha * 255))
     }
 
     func setFrame(script: String, handle: Int, options: JSValue) {

@@ -47,6 +47,8 @@ private func grantDescription(_ grant: String) -> String {
         return L("Interface details such as the title.", "Детали интерфейса, например заголовок.")
     case "ui":
         return L("Draws its own views above the app.", "Рисует свои элементы поверх приложения.")
+    case "system":
+        return L("Sound, vibration, clipboard, battery and memory.", "Звук, вибрация, буфер обмена, батарея и память.")
     default:
         return L("Used by desktop-only APIs; accepted on iOS.", "Нужно для API десктопа; на iOS принимается.")
     }
@@ -54,7 +56,7 @@ private func grantDescription(_ grant: String) -> String {
 
 private func grantedByRuntime(_ grant: String) -> Bool {
     switch grant {
-    case "network", "fs", "ghost", "options", "app", "ui":
+    case "network", "fs", "ghost", "options", "app", "ui", "system":
         return true
     default:
         return false
@@ -248,7 +250,7 @@ public func extensionsController(context: AccountContext) -> ViewController {
         entries.append(.action(index: 2, title: TT("Check for Updates", "Проверить обновления")))
         entries.append(.action(index: 3, title: TT("Open the Scripts Folder", "Открыть папку скриптов")))
         entries.append(.action(index: 4, title: TT("New Script", "Новый скрипт")))
-        entries.append(.footer(L("No rebuild is needed for a new script: put it in the folder, or write it here. API helpers can be edited in Blatomatica/api/glue.js, which restarts scripts. Grants are asked before the first start and can be revoked on the script page. Logs stay in memory. tg.ui mounts panels and widgets (tabs, toggles, sliders, fields, cards, images) and can also reach live app views. See docs/extension-ui.md; the Clock and Demo Panel samples show both.", "Для нового скрипта не нужна пересборка: положите файл в папку или напишите его здесь. Хелперы API редактируются в Blatomatica/api/glue.js и перезапускают скрипты. Разрешения спрашиваются перед первым запуском и отзываются на странице скрипта. Журнал хранится в памяти. tg.ui монтирует панели и элементы (вкладки, тоглы, слайдеры, поля, карточки, картинки) и умеет доставать живые элементы приложения. Справка — docs/extension-ui.md, примеры — Clock и Demo Panel.")))
+        entries.append(.footer(L("No rebuild is needed for a new script: put it in the folder, or write it here. API helpers can be edited in Blatomatica/api/glue.js, which restarts scripts. Grants are asked before the first start and can be revoked on the script page. Logs stay in memory. tg.ui mounts panels and widgets (tabs, toggles, sliders, fields, cards, images) and can also reach live app views. `tg.system` adds sound, vibration, clipboard, battery and memory. See docs/extension-ui.md; the Clock and Demo Panel samples show both.", "Для нового скрипта не нужна пересборка: положите файл в папку или напишите его здесь. Хелперы API редактируются в Blatomatica/api/glue.js и перезапускают скрипты. Разрешения спрашиваются перед первым запуском и отзываются на странице скрипта. Журнал хранится в памяти. tg.ui монтирует панели и элементы (вкладки, тоглы, слайдеры, поля, карточки, картинки) и умеет доставать живые элементы приложения. Справка — docs/extension-ui.md, примеры — Clock и Demo Panel.")))
 
         let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(TT("Extensions", "Расширения")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: nil)
         let list = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)

@@ -46,6 +46,7 @@ final class ExtensionStore {
         var granted: [String: [String]] = [:]
         var sources: [String: ExtensionSource] = [:]
         var seeded = false
+        var samples: Int?
     }
 
     private let fileManager = FileManager.default
@@ -71,8 +72,9 @@ final class ExtensionStore {
         } else {
             self.state = State()
         }
-        if !self.state.seeded {
+        if !self.state.seeded || (self.state.samples ?? 0) < 2 {
             self.state.seeded = true
+            self.state.samples = 2
             self.seedSamples()
             self.save()
         }
@@ -561,7 +563,649 @@ export default defineScript({
     };
   },
 });
-""")
+"""),
+            ("Utility.js", #"""
+// name: Utility
+// Timer and stopwatch with a progress bar. Beeps and vibrates when the timer ends.
+export default defineScript({
+  name: 'Utility',
+  description: 'Timer with presets and a stopwatch.',
+  version: '1.0.0',
+  grants: ['ui', 'system'],
+  setup(tg) {
+    const panel = tg.ui.panel({ title: 'Utility', zone: 'bottom', width: 320 });
+
+    // --- Timer ---
+    const time = tg.ui.title('00:00', { font: 'mono', fontSize: 40, align: 'center' });
+    const bar = tg.ui.progress(0);
+    const status = tg.ui.caption('Выбери время и нажми «Старт».');
+    const presets = tg.ui.row();
+    const presetButtons = [1, 3, 5, 10, 25].map(minutes =>
+      tg.ui.chip(minutes + ' мин', { selected: false, onChange: () => setPreset(minutes) })
+    );
+    tg.ui.add(presets, ...presetButtons, tg.ui.spacer());
+    const startButton = tg.ui.button('Старт', { onTap: () => toggleTimer() });
+    const resetButton = tg.ui.button('Сброс', { onTap: () => resetTimer() });
+
+    let total = 300;
+    let left = 0;
+    let running = false;
+    let endAt = 0;
+
+    const paintTime = () => {
+      const seconds = Math.max(0, Math.ceil(left / 1000));
+      tg.ui.set(time, { text: String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0') });
+      tg.ui.set(bar, { progress: total > 0 ? Math.min(1, Math.max(0, 1 - left / total)) : 0 });
+    };
+    const setPreset = minutes => {
+      if (running) return;
+      total = minutes * 60000;
+      left = total;
+      for (const button of presetButtons) tg.ui.setValue(button, false);
+      tg.ui.setValue(presetButtons[Math.max(0, [1, 3, 5, 10, 25].indexOf(minutes))], true);
+      tg.ui.set(status, { text: 'Готово: ' + minutes + ' мин.' });
+      tg.ui.set(startButton, { text: 'Старт' });
+      paintTime();
+    };
+    const resetTimer = () => {
+      running = false;
+      left = 0;
+      tg.ui.set(startButton, { text: 'Старт' });
+      tg.ui.set(status, { text: 'Выбери время и нажми «Старт».' });
+      for (const button of presetButtons) tg.ui.setValue(button, false);
+      tg.ui.set(bar, { progress: 0 });
+      tg.ui.set(time, { text: '00:00' });
+    };
+    const toggleTimer = () => {
+      if (left <= 0) {
+        if (total <= 0) return;
+        left = total;
+      }
+      if (running) {
+        left = Math.max(0, endAt - Date.now());
+        running = false;
+        tg.ui.set(startButton, { text: 'Продолжить' });
+        tg.ui.set(status, { text: 'Пауза.' });
+      } else {
+        running = true;
+        endAt = Date.now() + left;
+        tg.ui.set(startButton, { text: 'Пауза' });
+        tg.ui.set(status, { text: 'Идёт отсчёт.' });
+      }
+      paintTime();
+    };
+
+    const timerPage = tg.ui.column();
+    tg.ui.add(timerPage, status, time, bar, presets, tg.ui.row({ children: [startButton, resetButton] }));
+
+    // --- Stopwatch ---
+    const watchTime = tg.ui.title('00:00.0', { font: 'mono', fontSize: 40, align: 'center' });
+    const watchStatus = tg.ui.caption('0 отметок');
+    const watchStart = tg.ui.button('Старт', { onTap: () => toggleWatch() });
+    const watchLap = tg.ui.button('Отметка', { onTap: () => lap() });
+    const watchReset = tg.ui.button('Сброс', { onTap: () => resetWatch() });
+    const laps = tg.ui.column();
+
+    let watchStartedAt = 0;
+    let watchElapsed = 0;
+    let watchRunning = false;
+    let lapCount = 0;
+    const lapHandles = [];
+
+    const watchValue = () => watchElapsed + (watchRunning ? Date.now() - watchStartedAt : 0);
+    const paintWatch = () => {
+      const ms = watchValue();
+      const minutes = Math.floor(ms / 60000);
+      const seconds = Math.floor(ms / 1000) % 60;
+      const tenths = Math.floor(ms / 100) % 10;
+      tg.ui.set(watchTime, { text: String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0') + '.' + tenths });
+    };
+    const toggleWatch = () => {
+      if (watchRunning) {
+        watchElapsed = watchValue();
+        watchRunning = false;
+        tg.ui.set(watchStart, { text: 'Продолжить' });
+      } else {
+        watchStartedAt = Date.now();
+        watchRunning = true;
+        tg.ui.set(watchStart, { text: 'Пауза' });
+      }
+      paintWatch();
+    };
+    const lap = () => {
+      if (!watchRunning) return;
+      lapCount += 1;
+      const line = tg.ui.caption(lapCount + '. ' + (watchValue() / 1000).toFixed(1) + ' с');
+      lapHandles.push(line);
+      tg.ui.add(laps, line);
+      tg.ui.set(watchStatus, { text: lapCount + ' отметок' });
+    };
+    const resetWatch = () => {
+      watchRunning = false;
+      watchElapsed = 0;
+      lapCount = 0;
+      tg.ui.set(watchStart, { text: 'Старт' });
+      tg.ui.set(watchStatus, { text: '0 отметок' });
+      paintWatch();
+      for (const handle of lapHandles.splice(0)) tg.ui.remove(handle);
+    };
+
+    const watchPage = tg.ui.column();
+    tg.ui.add(watchPage, watchTime, watchStatus, tg.ui.row({ children: [watchStart, watchLap, watchReset] }), laps);
+
+    const tabs = tg.ui.tabs([
+      { title: 'Таймер', children: [timerPage] },
+      { title: 'Секундомер', children: [watchPage] },
+    ]);
+    tg.ui.add(panel, tabs);
+
+    setPreset(5);    paintWatch();
+
+    const ticker = setInterval(() => {
+      if (running) {
+        left = endAt - Date.now();
+        if (left <= 0) {
+          left = 0;
+          running = false;
+          tg.ui.set(startButton, { text: 'Старт' });
+          tg.ui.set(status, { text: 'Время вышло.' });
+          tg.system.sound('alert');
+          tg.system.vibrate();
+        }
+        paintTime();
+      }
+      if (watchRunning) paintWatch();
+    }, 100);
+
+    return () => {
+      clearInterval(ticker);
+      tg.ui.clear();
+    };
+  },
+});
+"""#),
+            ("Calculator.js", #"""
+// name: Calculator
+// A draggable four-function calculator. `%` divides by 100.
+export default defineScript({
+  name: 'Calculator',
+  description: 'Calculator panel. Drag the header to move it.',
+  version: '1.0.0',
+  grants: ['ui'],
+  setup(tg) {
+    const screen = tg.ui.screen();
+    const panel = tg.ui.floating({ title: 'Калькулятор', width: 300, x: Math.max(12, (screen.width - 300) / 2), y: Math.max(80, screen.height * 0.2) });
+    const expression = tg.ui.title('0', { font: 'mono', fontSize: 30, align: 'right' });
+    const hint = tg.ui.caption('', { align: 'right' });
+    tg.ui.add(panel, expression, hint, tg.ui.divider());
+
+    let text = '';
+    let done = false;
+    const operations = ['+', '-', '*', '/'];
+    const symbols = { '*': '×', '/': '÷', '-': '−' };
+
+    const show = (value, note) => {
+      tg.ui.set(expression, { text: value });
+      tg.ui.set(hint, { text: note || '' });
+    };
+    const current = () => (done ? '' : text);
+    const push = token => {
+      if (done) {
+        text = '';
+        done = false;
+      }
+      if (token === '.') {
+        const tail = text.split(/[+\-*/%]/).pop();
+        if (tail.includes('.')) return;
+        if (!tail) text += '0';
+      }
+      if (operations.includes(token)) {
+        if (!text && token !== '-') return;
+        if (operations.includes(text.slice(-1))) text = text.slice(0, -1);
+      }
+      if (text.length >= 40) return;
+      text += token;
+      show(text);
+    };
+    const back = () => {
+      if (done) {
+        text = '';
+        done = false;
+      }
+      text = text.slice(0, -1);
+      show(text || '0');
+    };
+    const clear = () => {
+      text = '';
+      done = false;
+      show('0');
+    };
+
+    const calculate = source => {
+      const tokens = source.match(/(\d+(?:\.\d+)?|\.\d+)|[+\-*/%()]/g) || [];
+      const output = [];
+      const stack = [];
+      let previous = null;
+      for (let token of tokens) {
+        if (/^\d/.test(token) || token[0] === '.') {
+          output.push(Number(token));
+        } else if (token === '%') {
+          output.push('%');
+        } else if (token === '(') {
+          stack.push(token);
+        } else if (token === ')') {
+          while (stack.length && stack[stack.length - 1] !== '(') output.push(stack.pop());
+          stack.pop();
+        } else {
+          if (token === '-' && (previous === null || operations.includes(previous) || previous === '(')) output.push(0);
+          const rank = token === '+' || token === '-' ? 1 : 2;
+          while (stack.length && stack[stack.length - 1] !== '(') {
+            const top = stack[stack.length - 1];
+            const topRank = top === '+' || top === '-' ? 1 : 2;
+            if (topRank < rank) break;
+            output.push(stack.pop());
+          }
+          stack.push(token);
+        }
+        previous = token;
+      }
+      while (stack.length) output.push(stack.pop());
+
+      const values = [];
+      for (const item of output) {
+        if (typeof item === 'number') {
+          values.push(item);
+        } else if (item === '%') {
+          values.push(values.pop() / 100);
+        } else {
+          const right = values.pop();
+          const left = values.pop();
+          if (right === undefined || left === undefined) throw new Error('bad');
+          if (item === '+') values.push(left + right);
+          if (item === '-') values.push(left - right);
+          if (item === '*') values.push(left * right);
+          if (item === '/') values.push(right === 0 ? NaN : left / right);
+        }
+      }
+      if (values.length !== 1 || !isFinite(values[0])) throw new Error('bad');
+      return Math.round(values[0] * 1e10) / 1e10;
+    };
+
+    const equals = () => {
+      if (!text) return;
+      try {
+        const result = calculate(text);
+        show(String(result), text.replace(/[+\-*/%]/g, match => symbols[match] || match) + ' =');
+        text = String(result);
+        done = true;
+      } catch (error) {
+        show('Ошибка', text);
+        text = '';
+        done = true;
+      }
+    };
+
+    const button = (label, action, style) => tg.ui.button(label, {
+      onTap: action,
+      ...(style || {}),
+    });
+    const digit = value => button(value, () => push(value));
+    const op = value => button(symbols[value] || value, () => push(value));
+
+    const rows = [
+      [button('C', clear, { background: '#3a2020' }), button('⌫', back), op('%'), op('/')],
+      [digit('7'), digit('8'), digit('9'), op('*')],
+      [digit('4'), digit('5'), digit('6'), op('-')],
+      [digit('1'), digit('2'), digit('3'), op('+')],
+      [digit('0'), button('.'), button('=', equals, { background: 'accent', color: 'background' })],
+    ];
+    for (const row of rows) tg.ui.add(panel, tg.ui.row({ children: row, spacing: 6 }));
+
+    return () => tg.ui.clear();
+  },
+});
+"""#),
+            ("No ADS.js", #"""
+// name: No ADS
+// Removes sponsored rows and the stories strip from the chat list.
+export default defineScript({
+  name: 'No ADS',
+  description: 'Hides sponsored chat-list rows and story circles.',
+  version: '1.0.0',
+  grants: ['ui'],
+  setup(tg) {
+    const panel = tg.ui.top('No ADS', { zone: 'top-right', width: 220 });
+    const adsToggle = tg.ui.toggle('Реклама', { value: tg.storage.get('ads') !== false, onChange: value => {
+      tg.storage.set('ads', value);
+      if (value) apply();
+      else restore();
+    } });
+    const storiesToggle = tg.ui.toggle('Истории', { value: tg.storage.get('stories') !== false, onChange: value => {
+      tg.storage.set('stories', value);
+      hideStories();
+    } });
+    tg.ui.add(panel, adsToggle, storiesToggle, tg.ui.caption('Работает в списке чатов.'));
+
+    const hidden = new Map();
+    const screen = tg.ui.screen();
+    let stopped = false;
+
+    const restoreRow = handle => {
+      const height = hidden.get(handle);
+      hidden.delete(handle);
+      if (height === undefined) return;
+      tg.ui.show(handle);
+      tg.ui.setFrame(handle, { height });
+    };
+    const restore = () => {
+      for (const handle of [...hidden.keys()]) restoreRow(handle);
+    };
+
+    const hideStories = () => {
+      if (stopped) return;
+      if (tg.storage.get('stories') === false) {
+        tg.chatList.setStoriesHidden(false);
+        for (const handle of tg.ui.find({ class: 'StoryPeerListComponent', max: 4 })) tg.ui.show(handle);
+        return;
+      }
+      tg.chatList.setStoriesHidden(true);
+      for (const handle of tg.ui.find({ class: 'StoryPeerListComponent', max: 4 })) tg.ui.hide(handle);
+    };
+
+    const apply = () => {
+      if (stopped || tg.storage.get('ads') === false) return;
+      const alive = new Set();
+      for (const needle of ['Реклама', 'Sponsored']) {
+        for (const found of tg.ui.find({ text: needle, max: 12 })) {
+          let handle = found;
+          for (let level = 0; level < 9 && handle; level += 1) {
+            const frame = tg.ui.frame(handle);
+            if (frame.width >= screen.width * 0.7 && frame.height >= 40 && frame.height <= 220) {
+              alive.add(handle);
+              if (!hidden.has(handle)) {
+                hidden.set(handle, frame.height);
+                tg.ui.hide(handle);
+                tg.ui.setFrame(handle, { height: 0 });
+              }
+              break;
+            }
+            handle = tg.ui.parent(handle);
+          }
+        }
+      }
+      // Rows that scrolled away or got reused for a normal chat come back.
+      for (const handle of [...hidden.keys()]) {
+        if (!alive.has(handle)) restoreRow(handle);
+      }
+      hideStories();
+    };
+
+    apply();
+    const timer = setInterval(apply, 1500);
+
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      restore();
+      if (tg.storage.get('stories') !== false) tg.chatList.setStoriesHidden(false);
+      for (const handle of tg.ui.find({ class: 'StoryPeerListComponent', max: 4 })) tg.ui.show(handle);
+      tg.ui.clear();
+    };
+  },
+});
+"""#),
+            ("TabVar Switcher.js", #"""
+// name: TabVar Switcher
+// Recolors the tab bar (and optionally the header) with the current theme or a preset.
+export default defineScript({
+  name: 'TabVar Switcher',
+  description: 'Paints the tab bar and header. Pick a colour or follow the theme.',
+  version: '1.0.0',
+  grants: ['ui'],
+  setup(tg) {
+    const palettes = ['#3b82f6', '#10b981', '#8b5cf6', '#f97316'];
+    void palettes;
+    const names = { 'Тема': 'theme', 'Синий': '#3b82f6', 'Зелёный': '#10b981', 'Фиолетовый': '#8b5cf6', 'Оранжевый': '#f97316', 'Как было': '' };
+    const stored = tg.storage.get('color');
+    let choice = typeof stored === 'string' ? stored : 'theme';
+    let withHeader = tg.storage.get('header') === true;
+    let stopped = false;
+
+    const panel = tg.ui.top('Оформление', { zone: 'top-left', width: 250 });
+    const chips = [];
+    const row = tg.ui.row();
+    for (const title of Object.keys(names)) {
+      const value = names[title];
+      const chip = tg.ui.chip(title, { selected: value === choice, onChange: () => choose(value) });
+      chips.push([chip, value]);
+      tg.ui.add(row, chip);
+    }
+    const headerToggle = tg.ui.toggle('Шапка', { value: withHeader, onChange: value => {
+      withHeader = value;
+      tg.storage.set('header', value);
+      if (!value) restoreHeader();
+      else apply();
+    } });
+    tg.ui.add(panel, row, headerToggle, tg.ui.caption('Цвет применяется к нижней панели.'));
+
+    const screen = tg.ui.screen();
+    const resolve = () => {
+      if (!choice) return null;
+      if (choice === 'theme') return tg.ui.palette().card || '#1c1c1e';
+      return choice;
+    };
+
+    const paint = (map, handle, color) => {
+      if (!handle) return;
+      if (!map.has(handle)) map.set(handle, tg.ui.bgColor(handle));
+      tg.ui.background(handle, color);
+    };
+    const restore = map => {
+      for (const [handle, color] of map) tg.ui.background(handle, color || null);
+      map.clear();
+    };
+    const tabOriginals = new Map();
+    const headerOriginals = new Map();
+    const restoreHeader = () => restore(headerOriginals);
+
+    const choose = value => {
+      choice = value;
+      tg.storage.set('color', value);
+      for (const [chip, own] of chips) tg.ui.setValue(chip, own === value);
+      if (!value) {
+        restore(tabOriginals);
+        restore(headerOriginals);
+        return;
+      }
+      apply();
+    };
+
+    const climb = (found, test) => {
+      let handle = found;
+      for (let level = 0; level < 10 && handle; level += 1) {
+        const frame = tg.ui.frame(handle);
+        if (test(frame)) return handle;
+        handle = tg.ui.parent(handle);
+      }
+      return 0;
+    };
+
+    const apply = () => {
+      if (stopped) return;
+      const color = resolve();
+      if (!color) return;
+      const size = tg.ui.screen();
+      const titles = ['Чаты', 'Контакты', 'Настройки', 'Chats', 'Contacts', 'Settings'];
+      for (const title of titles) {
+        for (const found of tg.ui.find({ text: title, max: 3 })) {
+          const bar = climb(found, frame => frame.y > size.height - 260 && frame.width > size.width * 0.8 && frame.height >= 40 && frame.height <= 140);
+          if (bar) {
+            paint(tabOriginals, bar, color);
+            break;
+          }
+        }
+        if (tabOriginals.size) break;
+      }
+      if (!withHeader) return;
+      for (const found of tg.ui.find({ text: 'Telegram', max: 3 })) {
+        const header = climb(found, frame => frame.y < 180 && frame.width > size.width * 0.8 && frame.height >= 40 && frame.height <= 180);
+        if (header) {
+          if (!headerOriginals.has(header)) headerOriginals.set(header, tg.ui.bgColor(header));
+          tg.ui.background(header, color);
+        }      }
+    };
+
+    apply();
+    const timer = setInterval(apply, 1200);
+
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      restore(tabOriginals);
+      restore(headerOriginals);
+      tg.ui.clear();
+    };
+  },
+});
+"""#),
+            ("Export Database.js", #"""
+// name: Export Database
+// Pulls links, e-mails, phone numbers and @mentions from the open chat into one list.
+export default defineScript({
+  name: 'Export Database',
+  description: 'Collects contacts and links from visible messages, then copies or saves them.',
+  version: '1.0.0',
+  grants: ['ui', 'fs', 'system'],
+  setup(tg) {
+    const panel = tg.ui.center({ title: 'Экспорт из чата', width: 330, maxHeight: 520 });
+    const count = tg.ui.caption('Открой чат и нажми «Сканировать».');
+    const list = tg.ui.column();
+    const actions = tg.ui.row();
+    const scanButton = tg.ui.button('Сканировать', { onTap: () => scan() });
+    const copyButton = tg.ui.button('Копировать', { onTap: () => copy() });
+    const fileButton = tg.ui.button('В файл', { onTap: () => save() });
+    const clearButton = tg.ui.button('Очистить', { onTap: () => clear() });
+    tg.ui.add(actions, scanButton, copyButton, fileButton, clearButton);
+    tg.ui.add(panel, count, tg.ui.divider(), list, actions);
+
+    const buckets = { links: new Set(), mails: new Set(), phones: new Set(), mentions: new Set() };
+    let lines = [];
+
+    const total = () => buckets.links.size + buckets.mails.size + buckets.phones.size + buckets.mentions.size;
+
+    const render = () => {
+      for (const handle of lines) tg.ui.remove(handle);
+      lines = [];
+      const groups = [
+        ['Ссылки', buckets.links],
+        ['Почта', buckets.mails],
+        ['Телефоны', buckets.phones],
+        ['Упоминания', buckets.mentions],
+      ];
+      for (const [title, bucket] of groups) {
+        if (!bucket.size) continue;
+        lines.push(tg.ui.title(title + ' · ' + bucket.size));
+        for (const item of [...bucket].slice(0, 25)) lines.push(tg.ui.caption(item));
+      }
+      for (const handle of lines) tg.ui.add(list, handle);
+      tg.ui.set(count, { text: total() ? 'Найдено: ' + total() + '. Проверь перед отправкой.' : 'Ничего не найдено.' });
+    };
+
+    const scan = () => {
+      for (const bucket of Object.values(buckets)) bucket.clear();
+      const texts = tg.ui.texts();
+      const email = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
+      const url = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+      const phone = /(?:\+?\d[\d\s()\-]{7,}\d)/g;
+      const mention = /(?:^|[^\w@])@([A-Za-z0-9_]{3,})/g;
+      for (const raw of texts) {
+        const text = String(raw).replace(/\u200b/g, ' ');
+        for (const match of text.match(email) || []) buckets.mails.add(match.replace(/[.,;]$/, ''));
+        for (const match of text.match(url) || []) buckets.links.add(match.replace(/[.,;]$/, ''));
+        for (const match of text.match(mention) || []) {
+          const name = match.replace(/^[^\w@]+/, '');
+          if (!buckets.mails.has(name)) buckets.mentions.add(name);
+        }
+        for (const match of text.match(phone) || []) {
+          const clean = match.trim().replace(/\s+/g, ' ');
+          if (clean.replace(/\D/g, '').length >= 9) buckets.phones.add(clean);
+        }
+      }
+      render();
+    };
+
+    const join = () => {
+      const parts = [];
+      if (buckets.links.size) parts.push('Ссылки:\n' + [...buckets.links].join('\n'));
+      if (buckets.mails.size) parts.push('Почта:\n' + [...buckets.mails].join('\n'));
+      if (buckets.phones.size) parts.push('Телефоны:\n' + [...buckets.phones].join('\n'));
+      if (buckets.mentions.size) parts.push('Упоминания:\n' + [...buckets.mentions].join('\n'));
+      return parts.join('\n\n');
+    };
+
+    const copy = () => {
+      const text = join();
+      if (!text) return;
+      tg.system.clipboard.set(text);
+      tg.ui.set(count, { text: 'Скопировано: ' + total() + ' строк.' });
+    };
+
+    const save = () => {
+      const text = join();
+      if (!text) return;
+      const name = 'export-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.txt';
+      tg.fs.write(name, text);
+      tg.ui.set(count, { text: 'Сохранено в ' + name });
+    };
+
+    const clear = () => {
+      for (const bucket of Object.values(buckets)) bucket.clear();
+      render();
+      tg.ui.set(count, { text: 'Открой чат и нажми «Сканировать».' });
+    };
+
+    return () => tg.ui.clear();
+  },
+});
+"""#),
+            ("Battery.js", #"""
+// name: Battery
+// Battery, charging state, low-power flag and the app's memory footprint.
+export default defineScript({
+  name: 'Battery',
+  description: 'Small monitor for battery and memory.',
+  version: '1.0.0',
+  grants: ['ui', 'system'],
+  setup(tg) {
+    const panel = tg.ui.top('Battery', { zone: 'top-right', width: 210 });
+    const percent = tg.ui.title('—', { font: 'mono', fontSize: 30, align: 'center' });
+    const bar = tg.ui.progress(0);
+    const state = tg.ui.caption('…');
+    const memory = tg.ui.caption('…');
+    tg.ui.add(panel, percent, bar, state, tg.ui.divider(), memory);
+
+    const mb = value => (value / 1048576).toFixed(0);
+
+    const tick = () => {
+      const battery = tg.system.battery();
+      const level = Math.max(0, Math.min(1, Number(battery.level) || 0));
+      const map = { charging: 'Заряжается', full: 'Заряжен', unplugged: 'От сети', unknown: 'Состояние неизвестно' };
+      tg.ui.set(percent, { text: Math.round(level * 100) + '%' });
+      tg.ui.set(bar, { progress: level });
+      tg.ui.set(state, { text: (map[battery.state] || map.unknown) + (battery.low ? ' · экономный режим' : '') });
+      const usage = tg.system.memory();
+      tg.ui.set(memory, { text: 'Память: ' + mb(usage.used) + ' МБ из ' + (usage.total / 1073741824).toFixed(1) + ' ГБ' });
+    };
+
+    tick();
+    const timer = setInterval(tick, 2000);
+    return () => {
+      clearInterval(timer);
+      tg.ui.clear();
+    };
+  },
+});
+"""#)
         ]
         for (name, code) in samples {
             let url = self.directory.appendingPathComponent(name)
