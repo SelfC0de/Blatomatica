@@ -1514,7 +1514,8 @@ final class ExtensionUIHost: NSObject {
     private func applyImage(_ node: UINode, source: String) {
         guard let image = node.view.imageControl else {
             if let button = node.view.contentActionTarget as? UIButton {
-                button.setImage(UIImage(systemName: source), for: .normal)
+                let name = source.hasPrefix("sf:") ? String(source.dropFirst(3)) : source
+                button.setImage(UIImage(systemName: name), for: .normal)
                 button.tintColor = self.palette().text
             }
             return
@@ -1829,10 +1830,8 @@ final class ExtensionUIHost: NSObject {
 
 extension ExtensionUIHost: UITextFieldDelegate {
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        // Ending editing fires the single `submit` event.
         textField.resignFirstResponder()
-        if let node = self.node(for: textField) {
-            self.invoke(node, event: "submit", payload: self.value(script: node.script, handle: node.handle))
-        }
         return true
     }
 }

@@ -73,7 +73,8 @@ tg.ui.badge('new');
 ```js
 tg.ui.button('Сохранить', { onTap: () => save() });
 tg.ui.toggle('Звук', { value: true, onChange: v => tg.log(v) });
-tg.ui.checkbox('Запомнить', { onChange: v => tg.log(v) });
+tg.ui.checkbox('Запомнить', { onChange: v => tg.log(v) });   // тап по всей строке
+tg.ui.chip('Тег', { selected: false, onChange: v => tg.log(v) });
 tg.ui.slider('Громкость', { min: 0, max: 100, value: 40, onChange: v => tg.log(v) });
 tg.ui.field('', { placeholder: 'Имя', onSubmit: v => tg.log(v) });
 tg.ui.segmented(['Светлая', 'Тёмная'], { onChange: i => tg.log(i) });
