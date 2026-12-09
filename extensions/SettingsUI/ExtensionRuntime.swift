@@ -1343,8 +1343,10 @@ return __module.exports;
 
     private static func peerId(_ id: EngineChatList.Item.Id) -> Int64 {
         switch id {
-        case let .peer(peerId):
+        case let .chatList(peerId):
             return peerId.toInt64()
+        case let .forum(value):
+            return value
         }
     }
 
