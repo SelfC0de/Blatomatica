@@ -1518,6 +1518,7 @@ function __fireDue(now) {
         const timer = __timers[id];
         if (timer.due > now) continue;
         if (timer.once) delete __timers[id];
+        else if (timer.step) timer.due = now + timer.step;
         try { timer.fn(); } catch (e) { __log('fault', String(e && e.stack || e)); }
     }
     __schedule();
@@ -1530,7 +1531,8 @@ globalThis.setTimeout = (fn, ms) => {
 };
 globalThis.setInterval = (fn, ms) => {
     const id = __nextTimer++;
-    __timers[id] = { fn, due: Date.now() + Math.max(1, ms || 1), once: false };
+    const step = Math.max(1, ms || 1);
+    __timers[id] = { fn, due: Date.now() + step, once: false, step };
     __schedule();
     return id;
 };

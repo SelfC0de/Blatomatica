@@ -195,7 +195,7 @@ tg.chat.input(); tg.chat.setInput('черновик');
 ```js
 tg.ui.toast('Готово', 1500);              // всплывает и уходит, тапы не перехватывает
 tg.ui.query('chat.input');                // стабильный accessibilityIdentifier
-tg.ui.watch({ text: 'Реклама' }, list => tg.log(list.length), 800);
+tg.ui.watch({ text: 'Реклама' }, list => tg.log(list.length), 800);   // колбэк только при изменении
 tg.schedule.after(5000, () => tg.ui.toast('пять секунд'));
 tg.schedule.every(60000, () => tg.log('минута'), 'minute');   // key переживает перезапуск
 tg.schedule.clear('minute');
