@@ -828,14 +828,16 @@ return __module.exports;
                 guard let peer else { return }
                 DispatchQueue.main.async {
                     guard let controller = Self.topViewController() else { return }
-                    var navigation: NavigationController?
-                    var probe: UIViewController? = controller
-                    while let current = probe {
-                        if let found = current as? NavigationController {
-                            navigation = found
-                            break
+                    var navigation = context.sharedContext.mainWindow?.viewController as? NavigationController
+                    if navigation == nil {
+                        var probe: UIViewController? = controller
+                        while let current = probe {
+                            if let found = current as? NavigationController {
+                                navigation = found
+                                break
+                            }
+                            probe = current.parent
                         }
-                        probe = current.parent
                     }
                     guard let navigation else { return }
                     context.sharedContext.navigateToChatController(NavigateToChatControllerParams(
@@ -853,9 +855,24 @@ return __module.exports;
             guard let self, let context = self.context else { return 0 }
             let request = self.newCall(id)
             let count = max(1, min(200, Int(raw)))
+            // The chat list signal emits a partial snapshot first, so settle on the largest one that arrives within
+            // a short window instead of resolving with the first (often single-item) emission.
+            var latest: [EngineChatList.Item] = []
+            var done = false
+            var armed = false
+            let settle: () -> Void = { [weak self] in
+                guard let self, !done else { return }
+                done = true
+                self.finishCall(id, request, Self.encode(latest.map(Self.chatJSON)))
+            }
             let _ = context.engine.messages.chatList(group: .root, count: count).start(next: { list in
-                let items = list.items.prefix(count).map(Self.chatJSON)
-                self.finishCall(id, request, Self.encode(items))
+                latest = Array(list.items.prefix(count))
+                if latest.count >= count {
+                    settle()
+                } else if !armed {
+                    armed = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: settle)
+                }
             })
             return Double(request)
         }
@@ -1602,7 +1619,8 @@ function __scheduleFire(key) {
     }
     __scheduleWrite();
     try {
-        const fn = eval('(' + item.source + ')');
+        // A live reference keeps closures working; the stored source only covers restores after a reload.
+        const fn = item.fn || eval('(' + item.source + ')');
         if (typeof fn === 'function') fn();
     } catch (error) {
         __log('fault', String(error && error.stack || error));
@@ -1611,7 +1629,7 @@ function __scheduleFire(key) {
 function __scheduleAdd(ms, fn, key, every) {
     const id = key ? String(key) : 's' + (__nextSchedule++);
     if (__schedules[id]) clearTimeout(__schedules[id].timer);
-    __schedules[id] = { due: Date.now() + Math.max(every ? 1000 : 0, Number(ms) || 0), every: !!every, ms: Math.max(1000, Number(ms) || 0), source: String(fn) };
+    __schedules[id] = { due: Date.now() + Math.max(every ? 1000 : 0, Number(ms) || 0), every: !!every, ms: Math.max(1000, Number(ms) || 0), source: String(fn), fn };
     __scheduleWrite();
     __scheduleArm(id);
     return { key: id, dispose: () => __scheduleClear(id) };
