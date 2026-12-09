@@ -953,13 +953,32 @@ return __module.exports;
             if rawReply > 0 {
                 reply = EngineMessageReplySubject(messageId: MessageId(peerId: peerId, namespace: Int32(rawReplyNamespace), id: Int32(rawReply)), quote: nil, innerSubject: nil)
             }
-            let message = EnqueueMessage.message(text: text, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: reply, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+            // A correlation id lets us resolve the message id of the *sent* (cloud) message instead of returning the
+            // throw-away local id, which stops resolving once the message is synced.
+            let correlationId = Self.nextCorrelationId()
+            let message = EnqueueMessage.message(text: text, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: reply, replyToStoryId: nil, localGroupingKey: nil, correlationId: correlationId, bubbleUpEmojiOrStickersets: [])
             let _ = enqueueMessages(account: context.account, peerId: peerId, messages: [message]).start(next: { ids in
-                guard let messageId = ids.compactMap({ $0 }).first else {
-                    self.finishCall(id, request, "null")
-                    return
+                let local = ids.compactMap({ $0 }).first
+                var attempts = 0
+                var poll: (() -> Void)?
+                poll = {
+                    if let sent = context.account.pendingMessageManager.synchronouslyLookupCorrelationId(correlationId: correlationId) {
+                        self.finishCall(id, request, Self.encode(["id": sent.id, "peerId": sent.peerId.toInt64(), "namespace": sent.namespace]))
+                        return
+                    }
+                    attempts += 1
+                    // Offline or slow network: fall back to the local id after ~4 s, it still edits/replies until sync.
+                    if attempts < 40, local != nil {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: poll!)
+                        return
+                    }
+                    guard let local else {
+                        self.finishCall(id, request, "null")
+                        return
+                    }
+                    self.finishCall(id, request, Self.encode(["id": local.id, "peerId": local.peerId.toInt64(), "namespace": local.namespace]))
                 }
-                self.finishCall(id, request, Self.encode(["id": messageId.id, "peerId": messageId.peerId.toInt64(), "namespace": messageId.namespace]))
+                poll?()
             })
             return Double(request)
         }
@@ -1106,6 +1125,13 @@ return __module.exports;
         let data = (try? JSONSerialization.data(withJSONObject: [text])) ?? Data("[\"\"]".utf8)
         let wrapped = String(decoding: data, as: UTF8.self)
         return String(wrapped.dropFirst().dropLast())
+    }
+
+    /// Monotonic correlation ids used to look the sent (cloud) id of a freshly enqueued message back up.
+    private static var correlationCounter: Int64 = 0
+    private static func nextCorrelationId() -> Int64 {
+        Self.correlationCounter &+= 1
+        return Int64(Date().timeIntervalSince1970 * 1000) &* 1000 &+ (Self.correlationCounter % 1000)
     }
 
     private static func keyWindow() -> UIWindow? {
@@ -1588,13 +1614,21 @@ function __call(native, ...args) {
     return new Promise((resolve, reject) => {
         const id = native(...args);
         if (!id) return reject(new Error('call-failed'));
-        __calls[id] = { resolve, reject };
+        // A native signal may occasionally never emit (e.g. acting on a message id that no longer exists); time out
+        // instead of leaving the whole script await-ing forever.
+        const timer = setTimeout(() => {
+            if (!__calls[id]) return;
+            delete __calls[id];
+            reject(new Error('call-timeout'));
+        }, 12000);
+        __calls[id] = { resolve, reject, timer };
     });
 }
 function __callDone(id) {
     const entry = __calls[id];
     if (!entry) return;
     delete __calls[id];
+    clearTimeout(entry.timer);
     try {
         entry.resolve(JSON.parse(__callResult(id) || 'null'));
     } catch (error) {
@@ -1677,8 +1711,12 @@ setTimeout(__scheduleRestore, 0);
 // Message references arrive either as an object from send/reply ({ peerId, namespace, id }) or as a bare id; the
 // cloud-chat namespace is 1, so a bare id must not silently target namespace 0.
 function __msgId(value, fallbackNamespace) {
-    if (value && typeof value === 'object') return { namespace: Number(value.namespace || 0), id: Number(value.id) };
-    return { namespace: Number(fallbackNamespace === undefined ? 1 : fallbackNamespace), id: Number(value) };
+    if (value && typeof value === 'object') {
+        const id = Number(value.id);
+        return { namespace: Number(value.namespace) || 0, id: Number.isFinite(id) ? id : 0 };
+    }
+    const id = Number(value);
+    return { namespace: Number(fallbackNamespace === undefined ? 0 : fallbackNamespace), id: Number.isFinite(id) ? id : 0 };
 }
 
 const tg = {
