@@ -1034,6 +1034,12 @@ return __module.exports;
                 content.title = title
                 content.body = body
                 content.sound = .default
+                // Telegram's foreground delegate only presents notifications that carry an account id or a url, so
+                // provide both: the banner then shows while the app is in the foreground.
+                if let context = self.context {
+                    content.userInfo["accountId"] = context.account.id.int64
+                }
+                content.userInfo["url"] = "tg://"
                 let trigger = delay > 0 ? UNTimeIntervalNotificationTrigger(timeInterval: max(1, delay), repeats: false) : nil
                 let item = UNNotificationRequest(identifier: "blatomatica.\(id).\(request)", content: content, trigger: trigger)
                 center.add(item) { _ in
