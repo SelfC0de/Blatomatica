@@ -78,6 +78,26 @@ if "blatomatica.shortcut" not in text:
     path.write_text(text, encoding="utf-8")
 PY
 
+python3 - "$app_delegate" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+anchor = "    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {\n"
+inject = anchor + """        if notification.request.identifier.hasPrefix("blatomatica.") {
+            completionHandler([.banner, .list, .sound])
+            return
+        }
+"""
+marker = 'notification.request.identifier.hasPrefix("blatomatica.")'
+if marker not in text:
+    if anchor not in text:
+        raise SystemExit("AppDelegate willPresent anchor not found")
+    text = text.replace(anchor, inject, 1)
+    path.write_text(text, encoding="utf-8")
+PY
+
 python3 - "$settings_build" <<'PY'
 import pathlib
 import sys

@@ -176,19 +176,20 @@ tg.chat.current();                        // { peerId, threadId } или null
 tg.chat.open(peerId);
 tg.chat.list(50);                         // [{ id, title, username, kind, unread, muted, pinned, topMessage, ... }]
 tg.chat.search('счёт', 20);               // поиск в открытом чате
-tg.chat.send(peerId, 'Привет', { silent: true, replyTo: messageId });
-tg.chat.reply(peerId, messageId, 'Ответ');
-tg.chat.edit(peerId, messageId, 'Новый текст');
-tg.chat.delete(peerId, [messageId]);
-tg.chat.forward(sourcePeerId, [messageId], targetPeerId);
-tg.chat.pin(peerId, messageId); tg.chat.pin(peerId, messageId, true);
-tg.chat.react(peerId, messageId, '👍'); tg.chat.react(peerId, messageId, '');
+const sent = await tg.chat.send(peerId, 'Привет', { silent: true });   // { peerId, namespace, id } или null
+tg.chat.send(peerId, 'Ответ', { replyTo: sent });
+tg.chat.reply(peerId, sent, 'Ответ');     // вместо объекта можно передать просто id
+tg.chat.edit(peerId, sent, 'Новый текст');
+tg.chat.delete(peerId, [sent]);
+tg.chat.forward(sourcePeerId, [sent], targetPeerId);
+tg.chat.pin(peerId, sent); tg.chat.pin(peerId, sent, true);
+tg.chat.react(peerId, sent, '👍'); tg.chat.react(peerId, sent, '');
 tg.peers.get(peerId);                     // { id, title, username, phone, kind, isVerified, isPremium }
 tg.peers.me(); tg.peers.folders();        // профили и папки
 tg.chat.input(); tg.chat.setInput('черновик');
 ```
 
-Отправка, правка, удаление и пересылка возвращают Promise с id сообщения (или `null`), ошибки сети не роняют скрипт.
+Действия с сообщением принимают объект из `send`/`reply` или голый `id`; для голого `id` берётся облачный namespace. Отправка, правка, удаление и пересылка возвращают Promise (ошибки сети не роняют скрипт).
 
 ## Тост, поиск по id и расписание
 

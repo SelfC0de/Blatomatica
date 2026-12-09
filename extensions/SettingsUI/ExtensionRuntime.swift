@@ -48,7 +48,12 @@ final class ExtensionRuntime {
         }
     }
 
-    weak var context: AccountContext?
+    weak var context: AccountContext? {
+        didSet {
+            ExtensionRuntime.activeContext = self.context
+        }
+    }
+    private static weak var activeContext: AccountContext?
     var snapshot: () -> GhostSettings = { GhostSettings() }
     var granted: (String) -> [String] = { _ in [] }
     var log: (String, ExtensionLogLevel, String) -> Void = { _, _, _ in }
@@ -936,7 +941,7 @@ return __module.exports;
         }
         set("__folders", folders)
 
-        let chatSend: @convention(block) (Double, String, Double, Bool) -> Double = { [weak self] rawPeer, text, rawReply, silent in
+        let chatSend: @convention(block) (Double, String, Double, Double, Bool) -> Double = { [weak self] rawPeer, text, rawReplyNamespace, rawReply, silent in
             guard let self, let context = self.context else { return 0 }
             let request = self.newCall(id)
             let peerId = PeerId(Int64(rawPeer))
@@ -946,7 +951,7 @@ return __module.exports;
             }
             var reply: EngineMessageReplySubject?
             if rawReply > 0 {
-                reply = EngineMessageReplySubject(messageId: MessageId(peerId: peerId, namespace: 0, id: Int32(rawReply)), quote: nil, innerSubject: nil)
+                reply = EngineMessageReplySubject(messageId: MessageId(peerId: peerId, namespace: Int32(rawReplyNamespace), id: Int32(rawReply)), quote: nil, innerSubject: nil)
             }
             let message = EnqueueMessage.message(text: text, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: reply, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
             let _ = enqueueMessages(account: context.account, peerId: peerId, messages: [message]).start(next: { ids in
@@ -976,10 +981,12 @@ return __module.exports;
         }
         set("__chatEdit", chatEdit)
 
-        let chatDelete: @convention(block) (Double, [Double]) -> Double = { [weak self] peer, ids in
+        let chatDelete: @convention(block) (Double, [Double], [Double]) -> Double = { [weak self] peer, ids, namespaces in
             guard let self, let context = self.context else { return 0 }
             let request = self.newCall(id)
-            let messageIds = ids.map { MessageId(peerId: PeerId(Int64(peer)), namespace: 0, id: Int32($0)) }
+            let messageIds = ids.enumerated().map { index, value in
+                MessageId(peerId: PeerId(Int64(peer)), namespace: Int32(index < namespaces.count ? namespaces[index] : 1), id: Int32(value))
+            }
             let _ = context.engine.messages.deleteMessagesInteractively(messageIds: messageIds, type: .forEveryone).start(next: {
                 self.finishCall(id, request, "true")
             })
@@ -987,12 +994,12 @@ return __module.exports;
         }
         set("__chatDelete", chatDelete)
 
-        let chatForward: @convention(block) (Double, [Double], Double) -> Double = { [weak self] source, ids, target in
+        let chatForward: @convention(block) (Double, [Double], [Double], Double) -> Double = { [weak self] source, ids, namespaces, target in
             guard let self, let context = self.context else { return 0 }
             let request = self.newCall(id)
             let peerId = PeerId(Int64(target))
-            let messages: [EnqueueMessage] = ids.map { id in
-                .forward(source: MessageId(peerId: PeerId(Int64(source)), namespace: 0, id: Int32(id)), threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
+            let messages: [EnqueueMessage] = ids.enumerated().map { index, value in
+                .forward(source: MessageId(peerId: PeerId(Int64(source)), namespace: Int32(index < namespaces.count ? namespaces[index] : 1), id: Int32(value)), threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
             }
             let _ = enqueueMessages(account: context.account, peerId: peerId, messages: messages).start(next: { result in
                 self.finishCall(id, request, Self.encode(["count": result.count]))
@@ -1112,6 +1119,9 @@ return __module.exports;
     }
 
     private static func topViewController() -> UIViewController? {
+        if let navigation = Self.activeContext?.sharedContext.mainWindow?.viewController as? NavigationController {
+            return navigation.visibleViewController ?? navigation
+        }
         var controller = self.keyWindow()?.rootViewController
         while let current = controller {
             if let presented = current.presentedViewController, !presented.isBeingDismissed {
@@ -1664,6 +1674,13 @@ function __scheduleRestore() {
 }
 setTimeout(__scheduleRestore, 0);
 
+// Message references arrive either as an object from send/reply ({ peerId, namespace, id }) or as a bare id; the
+// cloud-chat namespace is 1, so a bare id must not silently target namespace 0.
+function __msgId(value, fallbackNamespace) {
+    if (value && typeof value === 'object') return { namespace: Number(value.namespace || 0), id: Number(value.id) };
+    return { namespace: Number(fallbackNamespace === undefined ? 1 : fallbackNamespace), id: Number(value) };
+}
+
 const tg = {
     log: (...parts) => __log('info', parts.map(String).join(' ')),    storage: {
         get: key => { const value = __storageGet(String(key)); return value === null ? undefined : value; },
@@ -1723,26 +1740,30 @@ const tg = {
         search: (query, limit = 30) => { __need('chat'); return __call(__chatSearch, String(query), Number(limit)); },
         send: (peerId, text, options = {}) => {
             __need('chat');
-            return __call(__chatSend, Number(peerId), String(text), Number(options.replyTo || 0), !!options.silent);
+            const r = options.replyTo ? __msgId(options.replyTo) : { namespace: 0, id: 0 };
+            return __call(__chatSend, Number(peerId), String(text), Number(r.namespace), Number(r.id), !!options.silent);
         },
         reply: (peerId, messageId, text, options = {}) => {
             __need('chat');
-            return __call(__chatSend, Number(peerId), String(text), Number(messageId), !!options.silent);
+            const r = __msgId(messageId);
+            return __call(__chatSend, Number(peerId), String(text), Number(r.namespace), Number(r.id), !!options.silent);
         },
         edit: (peerId, messageId, text) => {
             __need('chat');
-            return __call(__chatEdit, Number(peerId), 0, Number(messageId), String(text));
+            const m = __msgId(messageId);
+            return __call(__chatEdit, Number(peerId), Number(m.namespace), Number(m.id), String(text));
         },
         delete: (peerId, messageIds) => {
             __need('chat');
-            return __call(__chatDelete, Number(peerId), (messageIds || []).map(Number));
+            return __call(__chatDelete, Number(peerId), (messageIds || []).map(__msgId).map(m => Number(m.id)), (messageIds || []).map(__msgId).map(m => Number(m.namespace)));
         },
         forward: (sourcePeerId, messageIds, targetPeerId) => {
             __need('chat');
-            return __call(__chatForward, Number(sourcePeerId), (messageIds || []).map(Number), Number(targetPeerId));
+            const m = (messageIds || []).map(__msgId);
+            return __call(__chatForward, Number(sourcePeerId), m.map(x => Number(x.id)), m.map(x => Number(x.namespace)), Number(targetPeerId));
         },
-        pin: (peerId, messageId, unpin = false) => { __need('chat'); __chatPin(Number(peerId), 0, Number(messageId), !!unpin); },
-        react: (peerId, messageId, emoji) => { __need('chat'); __chatReact(Number(peerId), 0, Number(messageId), String(emoji || ''), !emoji); },
+        pin: (peerId, messageId, unpin = false) => { __need('chat'); const m = __msgId(messageId); __chatPin(Number(peerId), Number(m.namespace), Number(m.id), !!unpin); },
+        react: (peerId, messageId, emoji) => { __need('chat'); const m = __msgId(messageId); __chatReact(Number(peerId), Number(m.namespace), Number(m.id), String(emoji || ''), !emoji); },
     },
     peers: {
         get: peerId => { __need('chat'); return __call(__peerGet, Number(peerId)); },
