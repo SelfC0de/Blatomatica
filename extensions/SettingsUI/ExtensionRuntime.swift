@@ -995,6 +995,10 @@ return __module.exports;
                 case .progress:
                     break
                 }
+            }, error: { _ in
+                self.finishCall(id, request, "null")
+            }, completed: {
+                self.finishCall(id, request, Self.encode(["ok": true]))
             })
             return Double(request)
         }
@@ -1006,8 +1010,8 @@ return __module.exports;
             let messageIds = ids.enumerated().map { index, value in
                 MessageId(peerId: PeerId(Int64(peer)), namespace: Int32(index < namespaces.count ? namespaces[index] : 1), id: Int32(value))
             }
-            let _ = context.engine.messages.deleteMessagesInteractively(messageIds: messageIds, type: .forEveryone).start(next: {
-                self.finishCall(id, request, "true")
+            let _ = context.engine.messages.deleteMessagesInteractively(messageIds: messageIds, type: .forEveryone).start(completed: {
+                self.finishCall(id, request, Self.encode(["ok": true]))
             })
             return Double(request)
         }
