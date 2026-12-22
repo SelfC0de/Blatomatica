@@ -57,6 +57,14 @@ final class ExtensionStore {
     let stateURL: URL
     private var state: State
 
+    private struct PeekKey: Hashable {
+        let path: String
+        let size: Int
+        let modified: TimeInterval
+    }
+
+    private var peekCache: [PeekKey: ExtensionScript] = [:]
+
     private init() {
         let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
         self.base = documents.appendingPathComponent("Blatomatica", isDirectory: true)
@@ -124,6 +132,11 @@ final class ExtensionStore {
         let attributes = try? self.fileManager.attributesOfItem(atPath: entry.path)
         let size = (attributes?[.size] as? NSNumber)?.intValue ?? 0
         let modified = (attributes?[.modificationDate] as? Date) ?? Date()
+        // The folder watcher rescans every 1.5 s; the first 8 KB are re-read only when the file changed.
+        let key = PeekKey(path: entry.path, size: size, modified: modified.timeIntervalSince1970)
+        if let cached = self.peekCache[key] {
+            return cached
+        }
         let head: String
         var broken: String?
         if let handle = try? FileHandle(forReadingFrom: entry) {
@@ -147,7 +160,7 @@ final class ExtensionStore {
                 overrideGrants = list.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             }
         }
-        return ExtensionScript(
+        let script = ExtensionScript(
             id: id,
             entry: entry,
             root: isFolder ? entry.deletingLastPathComponent() : self.directory,
@@ -163,6 +176,11 @@ final class ExtensionStore {
             modified: modified,
             broken: broken
         )
+        if self.peekCache.count > 256 {
+            self.peekCache.removeAll()
+        }
+        self.peekCache[key] = script
+        return script
     }
 
     private struct Manifest {
@@ -181,25 +199,28 @@ final class ExtensionStore {
         }
         let body = String(text[start.upperBound...].prefix(4096))
         func literal(_ key: String) -> String? {
-            let patterns = ["\(key):", "\"\(key)\":"]
-            for pattern in patterns {
-                guard let range = body.range(of: pattern) else {
-                    continue
+            // The key must stand on its own: "name:" must not match "filename:" or "iconName:".
+            let escaped = NSRegularExpression.escapedPattern(for: key)
+            guard let regex = try? NSRegularExpression(pattern: "(?<![A-Za-z0-9_$])(?:\"\(escaped)\"|'\(escaped)'|\(escaped))\\s*:") else {
+                return nil
+            }
+            let fullRange = NSRange(location: 0, length: (body as NSString).length)
+            guard let match = regex.firstMatch(in: body, range: fullRange), let range = Range(match.range, in: body) else {
+                return nil
+            }
+            var rest = body[range.upperBound...].drop(while: { $0 == " " || $0 == "\t" || $0 == "\n" })
+            guard let quote = rest.first, quote == "'" || quote == "\"" || quote == "`" else {
+                return nil
+            }
+            rest = rest.dropFirst()
+            var value = ""
+            for character in rest {
+                if character == quote {
+                    return value
+                } else if character == "\n" && quote != "`" {
+                    break
                 }
-                var rest = body[range.upperBound...].drop(while: { $0 == " " || $0 == "\t" || $0 == "\n" })
-                guard let quote = rest.first, quote == "'" || quote == "\"" || quote == "`" else {
-                    continue
-                }
-                rest = rest.dropFirst()
-                var value = ""
-                for character in rest {
-                    if character == quote {
-                        return value
-                    } else if character == "\n" && quote != "`" {
-                        break
-                    }
-                    value.append(character)
-                }
+                value.append(character)
             }
             return nil
         }

@@ -50,24 +50,16 @@ copy_icon() {
   cp "$overlay/assets/lucide/$file" "$dir/$file"
 }
 icons="$assets_dir/Item List/Icons"
-copy_icon shieldprx.pdf "$icons/Proxy.imageset"
-copy_icon bookmark.pdf "$icons/SavedMessages.imageset"
-copy_icon phone.pdf "$icons/Phone.imageset"
-copy_icon 2members.pdf "$icons/Members.imageset"
-copy_icon devices.pdf "$icons/Devices.imageset"
-copy_icon folder.pdf "$icons/Folder.imageset"
-copy_icon bell.pdf "$icons/Notifications.imageset"
-copy_icon lock.pdf "$icons/Privacy.imageset"
-copy_icon storage.pdf "$icons/Data.imageset"
-copy_icon appearance.pdf "$icons/Appearance.imageset"
-copy_icon globe.pdf "$icons/Language.imageset"
-copy_icon battery.pdf "$icons/PowerSaving.imageset"
-copy_icon business.pdf "$icons/Business.imageset"
-copy_icon profile.pdf "$icons/Profile.imageset"
-copy_icon gramearnings.pdf "$icons/Earnings.imageset"
-copy_icon support.pdf "$icons/Support.imageset"
-copy_icon question.pdf "$icons/Faq.imageset"
-copy_icon lamp.pdf "$icons/Tips.imageset"
+for dir in "$overlay/assets/lucide/itemlist"/*/; do
+  name="$(basename "$dir")"
+  target="$icons/$name.imageset"
+  [ -d "$target" ] || { echo "missing icon set: $target" >&2; exit 1; }
+  for f in "$dir"*; do
+    [ -f "$f" ] || continue
+    # Same file name the upstream Contents.json already lists, so only the artwork changes.
+    cp "$f" "$target/$(basename "$f")"
+  done
+done
 copy_icon editstatus_30.pdf "$assets_dir/Settings/EditEmojiStatus.imageset"
 copy_icon addphoto_30.pdf "$assets_dir/Settings/SetAvatar.imageset"
 copy_icon addstatus_30.pdf "$assets_dir/Settings/SetEmojiStatus.imageset"

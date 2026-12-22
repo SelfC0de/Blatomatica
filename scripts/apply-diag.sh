@@ -29,13 +29,13 @@ apply(
     "        self.window = window\n        self.nativeWindow = window\n",
     "        self.window = window\n        self.nativeWindow = window\n"
     "        BlatomaticaDiag.install(in: window)\n"
-    "        blatDiag(\"launch, bundle=\(Bundle.main.bundleIdentifier ?? \"nil\")\")\n",
+    "        blatDiag(\"launch, bundle=\\(Bundle.main.bundleIdentifier ?? \"nil\")\")\n",
 )
 
 apply(
     "}()\n        \n        let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)",
     "}()\n"
-    "        blatDiag(\"appGroup=\(maybeAppGroupUrl?.path ?? \"nil\")\")\n"
+    "        blatDiag(\"appGroup=\\(maybeAppGroupUrl?.path ?? \"nil\")\")\n"
     "        \n"
     "        let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)",
 )
@@ -47,8 +47,8 @@ apply(
     "        if !isUITest {\n"
     "            performAppGroupUpgrades(appGroupPath: appGroupUrl.path, rootPath: rootPath)\n"
     "        }\n"
-    "        blatDiag(\"rootPath=\(rootPath)\")\n"
-    "        blatDiag(\"writable=\(FileManager.default.isWritableFile(atPath: appGroupUrl.path))\")\n",
+    "        blatDiag(\"rootPath=\\(rootPath)\")\n"
+    "        blatDiag(\"writable=\\(FileManager.default.isWritableFile(atPath: appGroupUrl.path))\")\n",
 )
 
 apply(
@@ -64,7 +64,7 @@ apply(
     "        for item in legacyLogs {\n"
     "            let _ = try? FileManager.default.removeItem(atPath: \"\\(rootPath)/\\(item)\")\n"
     "        }\n"
-    "        blatDiag(\"write test=\(writeAbilityTestSuccess)\")\n",
+    "        blatDiag(\"write test=\\(writeAbilityTestSuccess)\")\n",
 )
 
 apply(

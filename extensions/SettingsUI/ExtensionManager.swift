@@ -33,6 +33,8 @@ public final class ExtensionManager {
     private var ghostDisposable: Disposable?
     private var watcher: Foundation.Timer?
     private var updatesTimer: Foundation.Timer?
+    private var firstUpdateTimer: Foundation.Timer?
+    private var notifyScheduled = false
     private var updateTask: URLSessionDataTask?
     private var lastUpdateCheck: [String: Date] = [:]
     private var checkingUpdates = false
@@ -104,6 +106,8 @@ public final class ExtensionManager {
         self.watcher = nil
         self.updatesTimer?.invalidate()
         self.updatesTimer = nil
+        self.firstUpdateTimer?.invalidate()
+        self.firstUpdateTimer = nil
         self.updateTask?.cancel()
         self.updateTask = nil
         self.context = nil
@@ -132,8 +136,25 @@ public final class ExtensionManager {
         self.notify()
     }
 
+    /// Coalesced: a burst of log lines from a script posts a single change for the open screens.
     private func notify() {
-        NotificationCenter.default.post(name: .extensionsChanged, object: nil)
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in
+                self?.notify()
+            }
+            return
+        }
+        if self.notifyScheduled {
+            return
+        }
+        self.notifyScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else {
+                return
+            }
+            self.notifyScheduled = false
+            NotificationCenter.default.post(name: .extensionsChanged, object: nil)
+        }
     }
 
     func allText(_ id: String) -> String {
@@ -485,9 +506,12 @@ public final class ExtensionManager {
         })
         RunLoop.main.add(timer, forMode: .common)
         self.updatesTimer = timer
-        Foundation.Timer.scheduledTimer(withTimeInterval: first, repeats: false, block: { [weak self] _ in
+        let firstTimer = Foundation.Timer.scheduledTimer(withTimeInterval: first, repeats: false, block: { [weak self] _ in
+            self?.firstUpdateTimer = nil
             self?.checkUpdates(manual: false)
         })
+        RunLoop.main.add(firstTimer, forMode: .common)
+        self.firstUpdateTimer = firstTimer
     }
 
     /// Checks link-installed scripts only, with an ETag and a 1 MB cap, at most every 60 s per script.

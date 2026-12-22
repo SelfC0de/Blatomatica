@@ -72,6 +72,26 @@ IPA без подписи. Варианты:
 - экран «Режим призрака» в Settings → Advanced (`SettingsUI`) на английских строках
   `Localizable.strings`; русские подтянет langpack.
 
+## VPN по подписке
+
+Settings → Data and Storage → Proxy → **VPN по подписке (VPS)** (`scripts/apply-vpn.sh`,
+исходники в `vpn/SettingsUI/`):
+
+- принимает ссылку подписки `https://…`, deep-link клиентов `happ://`, `v2raytun://`, `signbox://`
+  (в том числе с base64- и percent-encoded нагрузкой) и отдельную ссылку `vless://…`;
+- разбирает base64/plain-списки ссылок, sing-box JSON и Xray JSON, читает
+  `Subscription-Userinfo` (трафик/срок) и `Profile-Title`;
+- встроенный VLESS-клиент (Network.framework, без NetworkExtension): VLESS поверх TCP / WebSocket /
+  HTTPUpgrade с TLS или без; локальный SOCKS5 `127.0.0.1:10808…10820`, на который переключаются
+  прокси-настройки аккаунта Telegram; при выключении прежний прокси возвращается;
+- ping-проверка реальным VLESS-подключением ко всем серверам, авто-обновление активного туннеля при
+  запуске приложения;
+- не поддерживаются (помечаются в списке): REALITY, `flow=xtls-rprx-vision`, gRPC/XHTTP/KCP/QUIC;
+- deep-link также открываются системно: схемы `happ`, `v2raytun`, `signbox` зарегистрированы в
+  `CFBundleURLTypes` (`Telegram/BUILD`) и перехватываются в `AppDelegate.handleOpenURL`.
+
+Диагностика и список исправлений/оптимизаций — `docs/review.md`.
+
 ## Оформление
 
 - Палитра десктопного форка (	hemes/blatomatica-palette.txt) перенесена в тему iOS:
