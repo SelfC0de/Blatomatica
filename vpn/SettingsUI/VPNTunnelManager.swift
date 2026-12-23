@@ -103,18 +103,19 @@ public final class VPNTunnelManager {
             return false
         }
         DispatchQueue.main.async { [weak self] in
-            self?.addSubscription(input: url.absoluteString, completion: { _ in })
+            self?.addSubscription(input: url.absoluteString, completion: { _, _ in })
         }
         return true
     }
 
     // MARK: - Subscriptions
 
-    func addSubscription(input: String, completion: @escaping (Result<VPNSubscription, String>) -> Void) {
+    func addSubscription(input: String, completion: @escaping (VPNSubscription?, String?) -> Void) {
         guard let parsed = VPNLinkParser.parseInput(input) else {
-            self.setImportMessage("Не удалось распознать ссылку. Поддерживаются https://, happ://, v2raytun://, signbox:// и vless://", error: true)
+            let message = "Не удалось распознать ссылку. Поддерживаются https://, happ://, v2raytun://, signbox:// и vless://"
+            self.setImportMessage(message, error: true)
             DispatchQueue.main.async {
-                completion(.failure("Не удалось распознать ссылку. Поддерживаются https://, happ://, v2raytun://, signbox:// и vless://"))
+                completion(nil, message)
             }
             return
         }
@@ -130,21 +131,21 @@ public final class VPNTunnelManager {
                 }
                 self.upsert(subscription)
                 self.setImportMessage("Добавлено: «\(title)», серверов \(configs.count)", error: false)
-                completion(.success(subscription))
+                completion(subscription, nil)
             }
         case let .subscription(url):
-            VPNSubscriptionFetcher.fetch(urlString: url, completion: { [weak self] result in
+            VPNSubscriptionFetcher.fetch(urlString: url, completion: { [weak self] subscription, message in
                 guard let self else {
                     return
                 }
-                switch result {
-                case let .success(subscription):
+                if let subscription {
                     self.upsert(subscription)
                     self.setImportMessage("Обновлено: «\(subscription.title)», серверов \(subscription.servers.count)", error: false)
-                    completion(.success(subscription))
-                case let .failure(message):
-                    self.setImportMessage(message, error: true)
-                    completion(.failure(message))
+                    completion(subscription, nil)
+                } else {
+                    let text = message ?? "Не удалось загрузить подписку"
+                    self.setImportMessage(text, error: true)
+                    completion(nil, text)
                 }
             })
         }
@@ -155,13 +156,12 @@ public final class VPNTunnelManager {
             completion(false)
             return
         }
-        VPNSubscriptionFetcher.fetch(urlString: url, completion: { [weak self] result in
+        VPNSubscriptionFetcher.fetch(urlString: url, completion: { [weak self] fetched, message in
             guard let self, let currentIndex = self.subscriptions.firstIndex(where: { $0.id == subscriptionId }) else {
                 completion(false)
                 return
             }
-            switch result {
-            case var .success(subscription):
+            if var subscription = fetched {
                 subscription.id = self.subscriptions[currentIndex].id
                 if subscription.title.isEmpty {
                     subscription.title = self.subscriptions[currentIndex].title
@@ -173,8 +173,8 @@ public final class VPNTunnelManager {
                 }
                 self.notify()
                 completion(true)
-            case let .failure(message):
-                self.subscriptions[currentIndex].lastError = message
+            } else {
+                self.subscriptions[currentIndex].lastError = message ?? "Не удалось обновить подписку"
                 self.saveState()
                 self.notify()
                 completion(false)
@@ -268,7 +268,7 @@ public final class VPNTunnelManager {
                     return
                 }
                 self.probe(config: config, completion: { probeError in
-                    guard let self, token == self.connectingToken else {
+                    guard token == self.connectingToken else {
                         return
                     }
                     if let probeError {

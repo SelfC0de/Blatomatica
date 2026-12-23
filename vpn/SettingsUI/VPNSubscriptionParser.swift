@@ -505,11 +505,11 @@ enum VPNLinkParser {
 
 /// Downloads a subscription over HTTP(S) with a client user agent and decodes servers, title and traffic quota.
 enum VPNSubscriptionFetcher {
-    static func fetch(urlString: String, completion: @escaping (Result<VPNSubscription, String>) -> Void) {
+    static func fetch(urlString: String, completion: @escaping (VPNSubscription?, String?) -> Void) {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http", let host = url.host, !host.isEmpty else {
             DispatchQueue.main.async {
-                completion(.failure("Некорректная ссылка подписки"))
+                completion(nil, "Некорректная ссылка подписки")
             }
             return
         }
@@ -526,29 +526,29 @@ enum VPNSubscriptionFetcher {
             defer {
                 session.finishTasksAndInvalidate()
             }
-            let finish: (Result<VPNSubscription, String>) -> Void = { result in
+            let finish: (VPNSubscription?, String?) -> Void = { subscription, message in
                 DispatchQueue.main.async {
-                    completion(result)
+                    completion(subscription, message)
                 }
             }
             if let error {
-                finish(.failure("Ошибка загрузки подписки: \(error.localizedDescription)"))
+                finish(nil, "Ошибка загрузки подписки: \(error.localizedDescription)")
                 return
             }
             guard let http = response as? HTTPURLResponse else {
-                finish(.failure("Сервер подписки вернул неожиданный ответ"))
+                finish(nil, "Сервер подписки вернул неожиданный ответ")
                 return
             }
             guard http.statusCode == 200 else {
-                finish(.failure("Сервер подписки вернул HTTP \(http.statusCode)"))
+                finish(nil, "Сервер подписки вернул HTTP \(http.statusCode)")
                 return
             }
             guard let data, !data.isEmpty else {
-                finish(.failure("Пустой ответ подписки"))
+                finish(nil, "Пустой ответ подписки")
                 return
             }
             guard data.count <= 4 * 1024 * 1024 else {
-                finish(.failure("Ответ подписки слишком большой"))
+                finish(nil, "Ответ подписки слишком большой")
                 return
             }
             let parsed = VPNLinkParser.parseSubscriptionContent(data)
@@ -583,15 +583,15 @@ enum VPNSubscriptionFetcher {
 
             if parsed.servers.isEmpty {
                 if parsed.otherCount > 0 {
-                    finish(.failure("В подписке нет VLESS-серверов (найдено \(parsed.otherCount) других протоколов)"))
+                    finish(nil, "В подписке нет VLESS-серверов (найдено \(parsed.otherCount) других протоколов)")
                 } else {
-                    finish(.failure("В ответе не найдено ни одного VLESS-сервера"))
+                    finish(nil, "В ответе не найдено ни одного VLESS-сервера")
                 }
                 return
             }
 
             let subscription = VPNSubscription(id: "sub-" + VPNLinkParser.stableHash(url.absoluteString), url: url.absoluteString, title: title, servers: parsed.servers, updatedAt: Date(), userInfo: userInfo, lastError: nil)
-            finish(.success(subscription))
+            finish(subscription, nil)
         }.resume()
     }
 }

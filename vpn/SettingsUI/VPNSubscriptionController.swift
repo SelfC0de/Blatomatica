@@ -701,7 +701,7 @@ private final class VPNSubscriptionController: ViewController, UITableViewDataSo
         guard !text.isEmpty else {
             return
         }
-        self.manager.addSubscription(input: text, completion: { [weak self] _ in
+        self.manager.addSubscription(input: text, completion: { [weak self] _, _ in
             self?.reload()
         })
     }

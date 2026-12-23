@@ -158,7 +158,7 @@ final class VLESSConnection {
 
     func cancel() {
         self.queue.async { [weak self] in
-            self.cancelOnQueue()
+            self?.cancelOnQueue()
         }
     }
 
@@ -192,7 +192,6 @@ final class VLESSConnection {
     private static func parameters(for config: VLESSServerConfig, queue: DispatchQueue) -> NWParameters {
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
-        tcp.connectTimeout = 12
         if config.security.lowercased() == "tls" {
             let tls = NWProtocolTLS.Options()
             let options = tls.securityProtocolOptions
@@ -214,7 +213,7 @@ final class VLESSConnection {
             }
             return NWParameters(tls: tls, tcp: tcp)
         }
-        return NWParameters(tcp: tcp)
+        return NWParameters(tls: nil, tcp: tcp)
     }
 
     private func requestHost() -> String {
