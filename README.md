@@ -113,6 +113,16 @@ Settings → Data and Storage → Proxy → **VPN по подписке (VPS)** 
 
 ## Проверенные сборки
 
+Сборка с VPN по подписке, всеми Lucide-иконками меню и фиксами расширений:
+workflow-ран `51312317362` (зелёный), коммит `addf524`, build 7004068, версия 7.4.7,
+`Blatomatica.ipa` 85 191 597 байт,
+SHA-256 `3171449350D52C3ABFE79A6658F7BACC1A483AD816F25142659F0062806DD391`.
+Проверено по содержимому IPA: `CFBundleIdentifier` = `com.selfc0de.blatomatica`,
+версия 7.4.7 (7004068), `MinimumOSVersion` = 15.0, все 6 расширений на месте,
+в `CFBundleURLSchemes` появились `happ`, `v2raytun`, `signbox`,
+символы `VPNTunnelManager` / `VLESSConnection` / `LocalSOCKS5Server` / `VPNSubscriptionController`
+есть в `TelegramUIFramework`, `Assets.car` пересобран (12,4 МБ).
+
 Первая сборка с Ghost Mode: [релиз `ios-v7.4.7`](https://github.com/SelfC0de/Blatomatica/releases/tag/ios-v7.4.7),
 файл `Blatomatica.ipa`, сборка 7.4.7 / 7004017, 84 739 640 байт,
 SHA-256 `2F3EEA89D50BD9FF88380345668C0B36177EFC4428ED63F91F61193B8EF96454`,
